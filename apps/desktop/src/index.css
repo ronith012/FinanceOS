@@ -1,0 +1,36 @@
+:root {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: dark light;
+}
+body {
+  margin: 0;
+  background: #0b0e14;
+  color: #d8dee9;
+}
+.app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+h1, h2, h3 { color: #88c0d0; }
+nav button {
+  margin-right: 0.5rem;
+  padding: 0.4rem 0.8rem;
+  background: #1e222b;
+  color: #d8dee9;
+  border: 1px solid #333a45;
+  cursor: pointer;
+}
+nav button[aria-current="true"] { background: #2e3440; border-color: #88c0d0; }
+input, select, button {
+  background: #1e222b;
+  color: #d8dee9;
+  border: 1px solid #333a45;
+  padding: 0.35rem;
+}
+table { border-collapse: collapse; width: 100%; margin-top: 0.5rem; }
+th, td { border: 1px solid #333a45; padding: 0.3rem 0.5rem; text-align: left; font-size: 0.85rem; }
+.error { color: #bf616a; }
+.warn { color: #ebcb8b; }
+.synthetic-badge { background: #a3be8c; color: #1e222b; padding: 0 0.4rem; border-radius: 3px; font-size: 0.75rem; }
+fieldset { border: 1px solid #333a45; margin-bottom: 1rem; }

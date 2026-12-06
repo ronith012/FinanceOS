@@ -1,0 +1,63 @@
+# Backlog status after this increment
+
+Status against the IDs in `../07-backlog-roadmap.md`. "Partial" means the
+core behavior exists and is tested, but the acceptance criterion is not
+fully met (see `known-limitations.md` for why).
+
+| ID | Task | Status | Note |
+|---|---|---|---|
+| FOS-001 | Repo structure, license, CI | Partial | Layout + git repo done; no CI, license, or CODEOWNERS yet |
+| FOS-002 | Domain IDs, decimal/API conventions | Done | `ids.py`, `decimal_rules.py`, `errors.py`, `/api/v1` |
+| FOS-003 | Tauri 2 + React shell | Partial | React UI done (`apps/desktop/src`); no Tauri host — no cargo/rustc on this machine |
+| FOS-004 | FastAPI sidecar + lifecycle handshake | Partial | `main.py` binds loopback, prints `{port,token}`; no Tauri-side crash detection (no Tauri host) |
+| FOS-005 | Typed API client + contract check | Partial | Hand-written TS client; no OpenAPI codegen/diff in CI |
+| FOS-006 | Workspace location selection + diagnostics | Not started | |
+| FOS-007 | Global search/command palette | Not started | |
+| FOS-010 | SQLAlchemy models + Alembic + FK | Done | `persistence/schema.py`, `migrations/versions/0001_initial_schema.py` |
+| FOS-011 | Content-addressed archive + manifest | Partial | Write/read/verify by sha256 done; no orphan-temp cleanup or backup manifest |
+| FOS-012 | Synthetic fixtures + known-answer set | Done | `fixtures/synthetic/` |
+| FOS-013 | CSV parser + preview | Done | `domain/csv_parser.py`, unit-tested |
+| FOS-014 | JSON/JSONL parser | Partial | Parses + flattens; depth/size limits not yet enforced |
+| FOS-015 | Import mapping UI | Partial | Functional mapping form; no mapping-revision history |
+| FOS-016 | Validation engine + issue report | Done | `domain/validator.py` + UI issue list |
+| FOS-017 | Transactional commit + partial-row mode | Done | `services/import_service.py::commit` |
+| FOS-018 | Dataset browser | Partial | List/browse/provenance done; no column filters or custom sort |
+| FOS-019 | Provenance panel | Done | `GET /records/{rid}/provenance` + UI trace button |
+| FOS-020 | Decimal parser/serializer | Done | `domain/decimal_rules.py`, unit-tested |
+| FOS-021 | Unit/currency compatibility | Partial | Currency isolation enforced; unit dimension is exact-label match only |
+| FOS-022 | Date/period parser + TZ policy | Done | `domain/dates.py`, unit-tested |
+| FOS-023 | Metric registry: count/sum/mean/min/max | Done | `domain/metrics.py`, wired to `/analysis-runs` |
+| FOS-024 | change/percent/margin/ratio | Partial | Implemented + unit-tested; not yet wired to the analysis-run endpoint |
+| FOS-025 | Persist run + lineage | Done | For the wired aggregate metrics |
+| FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
+| FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
+| FOS-028 | Recharts visualizations | Not started | |
+| FOS-030–039 | AI adapter, packaging, CI gates | Not started | Deliberately deferred — weeks 7–8 of the roadmap |
+| FOS-040 | Portfolio/instrument/txn/price/valuation schema | Done | `persistence/schema.py` |
+| FOS-041 | Instrument/txn entry + import mapping | Partial | Manual entry via API/UI done; CSV→ledger import mapping not built |
+| FOS-042 | Pure portfolio ledger | Done | `domain/ledger.py`, known-answer tested |
+| FOS-043 | Price import + as-of valuation | Partial | Manual price entry + full valuation engine done; no price-file import |
+| FOS-044 | Portfolio pages | Partial | Transactions/positions/valuation shown; no allocation view |
+| FOS-045 | Synthetic portfolio fixture + regression suite | Done | `fixtures/synthetic/portfolio_*.csv`, `tests/unit/test_ledger.py`, `test_valuator.py` |
+
+## What's genuinely done this increment
+
+A working vertical slice: CSV/JSON/JSONL import → raw/normalized/derived
+separation → atomic commit with full provenance → deterministic Decimal
+metrics with lineage → a from-scratch portfolio ledger (weighted-average
+cost basis, per-currency cash, oversell rejection) → as-of valuation with
+explicit missing/stale/mismatched-price states → all exercised through a
+real FastAPI service with ephemeral-token auth, backed by SQLite via
+Alembic-versioned migrations, and driven end-to-end through a web UI. 59
+automated tests pass (`pytest`), including an integration test that
+reproduces the documented known-answer portfolio fixture through the full
+HTTP API.
+
+## Suggested next slice
+
+1. Wire `change_percent`/`margin_percent`/`ratio` into the analysis-run
+   endpoint (FOS-024 completion) — the domain code and tests already exist.
+2. Transactions/prices CSV import mapping (FOS-041/043) — reuses the
+   existing import pipeline's validator/normalizer almost unchanged.
+3. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
+   stops needing a manually pasted token.

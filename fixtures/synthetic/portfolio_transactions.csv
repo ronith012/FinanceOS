@@ -1,0 +1,6 @@
+transaction_type,occurred_at,symbol,exchange,quantity,unit_price,cash_amount,fee_amount,currency_code
+deposit,2024-01-01T00:00:00Z,,,,,20000,0,USD
+buy,2024-01-02T00:00:00Z,SYNA,SYNX,100,50,,0,USD
+buy,2024-02-01T00:00:00Z,SYNA,SYNX,100,60,,0,USD
+sell,2024-03-01T00:00:00Z,SYNA,SYNX,100,70,,0,USD
+dividend,2024-03-15T00:00:00Z,,,,,50,0,USD

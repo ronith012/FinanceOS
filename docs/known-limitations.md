@@ -1,0 +1,92 @@
+# Known limitations of this increment
+
+This increment implements a real, tested vertical slice of FinanceOS
+end-to-end (domain rules → FastAPI service → SQLite persistence → a web UI
+driving the golden workflow). It deliberately does **not** implement the
+full MVP in `../01-prd.md` (none of the eight weeks could fit in one
+increment). What's here, what's stubbed, and why:
+
+## Not built: the Tauri shell
+
+`apps/desktop/src-tauri/` only has placeholder config
+(`tauri.conf.json`), not a working Tauri 2 project. **This machine has no
+`cargo`/`rustc` installed**, so no Tauri target could be compiled or even
+`cargo check`'d here. The UI (`apps/desktop/src/`) is a normal Vite/React/TS
+app that currently talks to the FastAPI service directly over
+`http://127.0.0.1:<port>` with a session token typed into a dev-only
+"Connection" form (held in `sessionStorage`, never written to disk). The
+service itself still enforces loopback-only binding, an ephemeral
+per-launch bearer token, and a restrictive CORS origin list
+(`financeos/api/app.py`), matching `06-security-testing.md` — what's
+missing is the native host that would hand the UI its port/token
+automatically and remove the manual entry step. Installing Rust and
+running `cargo tauri init` inside `apps/desktop/` is the next step
+(FOS-003/004).
+
+## Not built: AI assistant (FOS-030..034)
+
+Out of scope for this increment by design — it's week 7 of the roadmap.
+`ai_conversation` / `ai_message` / `ai_citation` / `ai_consent` tables exist
+in the schema (`financeos/persistence/schema.py`) so later work has
+somewhere to land, but there is no provider adapter, consent flow, or
+context builder yet.
+
+## Not built: transactions/prices CSV import mapping (FOS-041)
+
+`fixtures/synthetic/portfolio_transactions.csv` and `portfolio_prices.csv`
+exist and are used to document the ledger/valuation known-answer numbers,
+but there is no `/portfolios/{pid}/transactions/import` endpoint yet that
+maps an imported dataset's rows into ledger entries with source-row
+linkage. Transactions and prices are entered one at a time via
+`POST /api/v1/portfolios/{pid}/transactions` and
+`POST /api/v1/portfolio-instruments/{id}/prices`, which **does** use the
+same Decimal-exact ledger/valuator domain code, just without the
+file-import step in front of it.
+
+## Not built: period-over-period metrics wired to the API
+
+`change_absolute`, `change_percent`, `margin_percent`, and `ratio` are
+implemented and unit-tested in `financeos/domain/metrics.py` (including the
+null/zero-denominator rules from `05-data-rules.md` §4), but
+`POST /api/v1/workspaces/{wid}/analysis-runs` only wires up the aggregate
+metrics (`count`/`sum`/`mean`/`min`/`max`) over a single value field with
+one level of grouping. Multi-field/multi-dataset period comparisons are the
+next analysis-engine increment (FOS-024).
+
+## A real design boundary, not a bug: currency is column-level metadata
+
+During manual smoke testing, importing `company_revenue.csv` (USD and EUR
+rows mixed in one `revenue` column, with currency recorded in a separate
+text column) and mapping `revenue` as plain `decimal` produced a sum across
+both currencies. This is **not** a violation of "no cross-currency
+aggregation" — the field-mapping model in `04-api-contracts.md`
+(`FieldMapping.currency_code`) assigns one currency per *column*, not per
+*row*; a bare `decimal` field is just a number by the user's own mapping
+choice, and FinanceOS never infers currency from a data cell (correctly:
+`05-data-rules.md` §3 says "symbols ... do not establish a code"). The
+cross-currency block actually fires when two *already-normalized*
+`currency_amount` values carry different `currency_code` metadata
+(exercised by `tests/unit/test_metrics.py::test_sum_rejects_mixed_currency`
+and in the ledger's per-currency cash buckets). Real multi-currency source
+files should be split into one currency-pure import per currency, or the
+"declare currency from another field" indirection should become an
+explicit, reviewed product decision before being implemented — it isn't
+in `05-data-rules.md` today.
+
+## Staged imports are in-process memory, not crash-safe
+
+`ImportService._staged` (preview → validate, before commit) lives in the
+FastAPI process's memory, not the database. If the service restarts
+between preview and commit, the staged import is lost (the user re-selects
+the file). This matches `02-architecture.md` §4's description of staging
+("Backend stages the file... Commit begins a DB transaction") but doesn't
+yet implement the orphan-temp-file cleanup and crash-recovery guarantees in
+`FOS-011`/`FOS-037` for the pre-commit window.
+
+## No Alembic autogenerate diffing in CI yet
+
+`migrations/versions/0001_initial_schema.py` creates the schema by calling
+`metadata.create_all()` rather than listing `op.create_table(...)` calls
+one by one. It is a real, versioned Alembic migration (`alembic upgrade
+head` works), but future schema changes should add proper incremental
+`op.*` migrations rather than relying on `create_all` for everything.

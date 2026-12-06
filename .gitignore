@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+apps/desktop/dist/
+
+# Local runtime state (never committed: DB, archive, secrets)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+financeos_archive/
+financeos_workspace.db
+
+# Rust/Tauri (not buildable in this environment; see docs/known-limitations.md)
+apps/desktop/src-tauri/target/
+
+# OS
+.DS_Store
