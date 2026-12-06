@@ -8,12 +8,15 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
-from ..domain.decimal_rules import canonical_decimal_str, parse_decimal
+from ..domain.decimal_rules import DecimalParseError, canonical_decimal_str, parse_decimal
 from ..domain.ledger import LedgerError, LedgerTransaction, replay
 from ..domain.valuator import DEFAULT_STALE_DAYS, PriceObservation, is_partial, value_position
 from ..errors import ConflictError, NotFoundError, ValidationErrorApp
 from ..ids import new_id, utc_now_iso
 from ..persistence.schema import (
+    dataset,
+    dataset_record,
+    normalized_value,
     portfolio,
     portfolio_instrument,
     portfolio_price_observation,
@@ -21,6 +24,8 @@ from ..persistence.schema import (
     portfolio_valuation_item,
     portfolio_valuation_run,
 )
+
+TRANSACTION_TYPES = ("buy", "sell", "deposit", "withdrawal", "dividend", "fee")
 
 VALUATION_VERSION = "valuation-v1"
 
@@ -220,6 +225,321 @@ class PortfolioService:
         with self.engine.begin() as conn:
             conn.execute(portfolio_price_observation.insert().values(**row))
         return row
+
+    def _load_mapped_rows(self, dataset_id: str, field_mapping: dict[str, str | None]) -> list[dict]:
+        """Join an already-committed, normalized dataset's accepted records
+        onto caller-chosen keys via `field_mapping` (key -> dataset_field_id,
+        or None if unmapped). Source-linked (04-api-contracts.md #3: "source
+        row references remain attached"); reads normalized values only, so
+        a currency/unit mismatch at import time already surfaced as a
+        dataset validation issue before this import ever runs."""
+        with self.engine.connect() as conn:
+            if conn.execute(select(dataset.c.id).where(dataset.c.id == dataset_id)).first() is None:
+                raise NotFoundError(f"dataset '{dataset_id}' not found")
+            records = conn.execute(
+                select(dataset_record)
+                .where(dataset_record.c.dataset_id == dataset_id, dataset_record.c.accepted == 1)
+                .order_by(dataset_record.c.source_record_number)
+            ).mappings().all()
+            out = []
+            for r in records:
+                by_field = {
+                    n["field_id"]: n
+                    for n in conn.execute(
+                        select(normalized_value).where(normalized_value.c.record_id == r["id"])
+                    ).mappings().all()
+                }
+                row: dict = {
+                    "record_id": r["id"],
+                    "source_record_locator": r["source_record_locator"],
+                }
+                for key, field_id in field_mapping.items():
+                    nv = by_field.get(field_id) if field_id else None
+                    row[key] = nv["value_text"] if nv is not None and nv["status"] == "valid" else None
+                out.append(row)
+        return out
+
+    def import_transactions(
+        self, portfolio_id: str, dataset_id: str, field_mapping: dict[str, str | None], accept_mode: str = "all_valid"
+    ) -> dict:
+        """Map an imported, normalized dataset's records into ledger
+        transactions (FOS-041). Transactions are inherently order-dependent
+        (oversell detection, weighted-average cost basis), so rows are
+        processed in `occurred_at` order and validated against the ledger
+        incrementally; a row that would make the ledger invalid is rejected
+        on its own rather than aborting rows that already replay cleanly,
+        unless `accept_mode='all_or_nothing'`, which rejects the whole
+        import if any row is structurally or ledger invalid (matching the
+        dataset import contract's `accept_mode` semantics)."""
+        if accept_mode not in ("all_or_nothing", "all_valid"):
+            raise ValidationErrorApp("accept_mode must be 'all_or_nothing' or 'all_valid'")
+        required = ("transaction_type", "occurred_at", "currency_code")
+        for key in required:
+            if not field_mapping.get(key):
+                raise ValidationErrorApp(f"transactions import requires a mapping for '{key}'")
+
+        portfolio_row = self.get_portfolio(portfolio_id)
+        rows = self._load_mapped_rows(dataset_id, field_mapping)
+
+        issues: list[dict] = []
+        candidates: list[tuple[LedgerTransaction, dict]] = []
+        for row in rows:
+            txn_type = (row.get("transaction_type") or "").strip().lower()
+            occurred_at = row.get("occurred_at")
+            currency_code = row.get("currency_code")
+
+            def _issue(code: str, message: str) -> None:
+                issues.append(
+                    {
+                        "source_record_id": row["record_id"],
+                        "source_record_locator": row["source_record_locator"],
+                        "code": code,
+                        "message": message,
+                    }
+                )
+
+            if txn_type not in TRANSACTION_TYPES:
+                _issue("VALUE_INVALID", f"unknown transaction_type '{row.get('transaction_type')}'")
+                continue
+            if not occurred_at:
+                _issue("REQUIRED_MISSING", "occurred_at is missing or invalid")
+                continue
+            if not currency_code:
+                _issue("REQUIRED_MISSING", "currency_code is missing or invalid")
+                continue
+
+            try:
+                fee_amount = parse_decimal(row.get("fee_amount") or "0")
+                payload: dict = {
+                    "transaction_type": txn_type,
+                    "occurred_at": occurred_at,
+                    "currency_code": currency_code,
+                    "fee_amount": canonical_decimal_str(fee_amount),
+                    "source_record_id": row["record_id"],
+                }
+                instrument_id = None
+                quantity = unit_price = cash_amount = None
+                if txn_type in ("buy", "sell"):
+                    symbol = row.get("instrument_symbol")
+                    if not symbol:
+                        _issue("REQUIRED_MISSING", "instrument_symbol is missing for buy/sell")
+                        continue
+                    quantity = parse_decimal(row["quantity"]) if row.get("quantity") else None
+                    unit_price = parse_decimal(row["unit_price"]) if row.get("unit_price") else None
+                    if quantity is None or unit_price is None:
+                        _issue("REQUIRED_MISSING", "quantity and unit_price are required for buy/sell")
+                        continue
+                    if quantity <= 0:
+                        _issue("DECIMAL_INVALID", "quantity must be positive")
+                        continue
+                    if unit_price < 0:
+                        _issue("DECIMAL_INVALID", "unit_price must be nonnegative")
+                        continue
+                    instrument = {
+                        "display_name": row.get("instrument_display_name") or symbol,
+                        "symbol": symbol,
+                        "exchange": row.get("instrument_exchange"),
+                        "asset_type": row.get("instrument_asset_type") or "equity",
+                        "quote_currency": row.get("instrument_quote_currency") or currency_code,
+                    }
+                    if instrument["quote_currency"].upper() != currency_code.upper():
+                        _issue("CURRENCY_MISMATCH", "transaction currency must equal instrument quote currency")
+                        continue
+                    instrument_id = self.get_or_create_instrument(portfolio_row["workspace_id"], instrument)
+                    payload["instrument"] = instrument
+                    payload["quantity"] = canonical_decimal_str(quantity)
+                    payload["unit_price"] = canonical_decimal_str(unit_price)
+                else:
+                    cash_amount = parse_decimal(row["cash_amount"]) if row.get("cash_amount") else None
+                    if cash_amount is None:
+                        _issue("REQUIRED_MISSING", "cash_amount is required for cash transactions")
+                        continue
+                    payload["cash_amount"] = canonical_decimal_str(cash_amount)
+            except DecimalParseError as exc:
+                _issue("DECIMAL_INVALID", str(exc))
+                continue
+
+            candidate = LedgerTransaction(
+                transaction_id=f"pending:{row['record_id']}",
+                transaction_type=txn_type,
+                occurred_at=occurred_at,
+                currency_code=currency_code.upper(),
+                instrument_id=instrument_id,
+                quantity=quantity,
+                unit_price=unit_price,
+                cash_amount=cash_amount,
+                fee_amount=fee_amount,
+            )
+            candidates.append((candidate, payload))
+
+        candidates.sort(key=lambda c: c[0].occurred_at)
+
+        if accept_mode == "all_or_nothing" and issues:
+            raise ConflictError(
+                "import has invalid rows; choose accept_mode='all_valid' or fix mappings",
+                {"invalid": len(issues)},
+            )
+
+        existing_ledger_txns = _to_ledger_transactions(self.list_transactions(portfolio_id))
+        accepted: list[tuple[LedgerTransaction, dict]] = []
+        for candidate, payload in candidates:
+            trial = sorted(
+                existing_ledger_txns + [c for c, _ in accepted] + [candidate],
+                key=lambda t: (t.occurred_at, t.transaction_id),
+            )
+            try:
+                replay(trial)
+            except LedgerError as exc:
+                if accept_mode == "all_or_nothing":
+                    raise ConflictError(str(exc), {"code": exc.code}) from exc
+                issues.append(
+                    {
+                        "source_record_id": payload["source_record_id"],
+                        "source_record_locator": next(
+                            r["source_record_locator"] for r in rows if r["record_id"] == payload["source_record_id"]
+                        ),
+                        "code": exc.code,
+                        "message": str(exc),
+                    }
+                )
+                continue
+            accepted.append((candidate, payload))
+
+        now = utc_now_iso()
+        imported_rows = []
+        with self.engine.begin() as conn:
+            for candidate, payload in accepted:
+                txn_id = new_id()
+                row_values = {
+                    "id": txn_id,
+                    "portfolio_id": portfolio_id,
+                    "instrument_id": candidate.instrument_id,
+                    "source_file_id": None,
+                    "source_record_id": payload["source_record_id"],
+                    "transaction_type": candidate.transaction_type,
+                    "occurred_at": candidate.occurred_at,
+                    "quantity": canonical_decimal_str(candidate.quantity) if candidate.quantity is not None else None,
+                    "unit_price": canonical_decimal_str(candidate.unit_price) if candidate.unit_price is not None else None,
+                    "cash_amount": canonical_decimal_str(candidate.cash_amount) if candidate.cash_amount is not None else None,
+                    "fee_amount": canonical_decimal_str(candidate.fee_amount),
+                    "currency_code": candidate.currency_code,
+                    "external_reference": None,
+                    "notes": None,
+                    "created_at": now,
+                }
+                conn.execute(portfolio_transaction.insert().values(**row_values))
+                imported_rows.append(row_values)
+
+        return {
+            "imported_count": len(imported_rows),
+            "rejected_count": len(issues),
+            "issues": issues,
+            "transactions": imported_rows,
+        }
+
+    def import_prices(
+        self, portfolio_id: str, dataset_id: str, field_mapping: dict[str, str | None], accept_mode: str = "all_valid"
+    ) -> dict:
+        """Map an imported, normalized dataset's records into price
+        observations (FOS-043). Unlike transactions, price rows have no
+        ordering dependency on each other, so each row is validated
+        independently."""
+        if accept_mode not in ("all_or_nothing", "all_valid"):
+            raise ValidationErrorApp("accept_mode must be 'all_or_nothing' or 'all_valid'")
+        required = ("observed_at", "price", "currency_code", "instrument_symbol")
+        for key in required:
+            if not field_mapping.get(key):
+                raise ValidationErrorApp(f"prices import requires a mapping for '{key}'")
+
+        portfolio_row = self.get_portfolio(portfolio_id)
+        rows = self._load_mapped_rows(dataset_id, field_mapping)
+
+        issues: list[dict] = []
+        accepted: list[dict] = []
+        for row in rows:
+            observed_at = row.get("observed_at")
+            currency_code = row.get("currency_code")
+            symbol = row.get("instrument_symbol")
+
+            def _issue(code: str, message: str) -> None:
+                issues.append(
+                    {
+                        "source_record_id": row["record_id"],
+                        "source_record_locator": row["source_record_locator"],
+                        "code": code,
+                        "message": message,
+                    }
+                )
+
+            if not observed_at:
+                _issue("REQUIRED_MISSING", "observed_at is missing or invalid")
+                continue
+            if not currency_code:
+                _issue("REQUIRED_MISSING", "currency_code is missing or invalid")
+                continue
+            if not symbol:
+                _issue("REQUIRED_MISSING", "instrument_symbol is missing")
+                continue
+            if not row.get("price"):
+                _issue("REQUIRED_MISSING", "price is missing or invalid")
+                continue
+            try:
+                price = parse_decimal(row["price"])
+            except DecimalParseError as exc:
+                _issue("DECIMAL_INVALID", str(exc))
+                continue
+            if price < 0:
+                _issue("DECIMAL_INVALID", "price must be nonnegative")
+                continue
+
+            instrument = {
+                "display_name": row.get("instrument_display_name") or symbol,
+                "symbol": symbol,
+                "exchange": row.get("instrument_exchange"),
+                "asset_type": row.get("instrument_asset_type") or "equity",
+                "quote_currency": row.get("instrument_quote_currency") or currency_code,
+            }
+            instrument_id = self.get_or_create_instrument(portfolio_row["workspace_id"], instrument)
+            accepted.append(
+                {
+                    "instrument_id": instrument_id,
+                    "source_record_id": row["record_id"],
+                    "observed_at": observed_at,
+                    "price": canonical_decimal_str(price),
+                    "currency_code": currency_code.upper(),
+                }
+            )
+
+        if accept_mode == "all_or_nothing" and issues:
+            raise ConflictError(
+                "import has invalid rows; choose accept_mode='all_valid' or fix mappings",
+                {"invalid": len(issues)},
+            )
+
+        now = utc_now_iso()
+        imported_rows = []
+        with self.engine.begin() as conn:
+            for a in accepted:
+                obs_row = {
+                    "id": new_id(),
+                    "instrument_id": a["instrument_id"],
+                    "source_file_id": None,
+                    "source_record_id": a["source_record_id"],
+                    "observed_at": a["observed_at"],
+                    "price": a["price"],
+                    "currency_code": a["currency_code"],
+                    "price_type": "other",
+                    "created_at": now,
+                }
+                conn.execute(portfolio_price_observation.insert().values(**obs_row))
+                imported_rows.append(obs_row)
+
+        return {
+            "imported_count": len(imported_rows),
+            "rejected_count": len(issues),
+            "issues": issues,
+            "price_observations": imported_rows,
+        }
 
     def create_valuation(self, portfolio_id: str, as_of: str, stale_days: int = DEFAULT_STALE_DAYS) -> dict:
         portfolio_row = self.get_portfolio(portfolio_id)

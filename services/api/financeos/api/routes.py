@@ -234,6 +234,19 @@ def list_transactions(pid: str, request: Request, _: None = Depends(verify_token
     return {"items": items, "next_cursor": None}
 
 
+class TransactionsImportBody(BaseModel):
+    dataset_id: str
+    field_mapping: dict[str, str | None]
+    accept_mode: str = "all_valid"
+
+
+@router.post("/api/v1/portfolios/{pid}/transactions/import", status_code=201)
+def import_transactions(pid: str, body: TransactionsImportBody, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.portfolio_service.import_transactions(
+        pid, body.dataset_id, body.field_mapping, body.accept_mode
+    )
+
+
 @router.get("/api/v1/portfolios/{pid}/positions")
 def get_positions(pid: str, request: Request, _: None = Depends(verify_token)):
     return request.app.state.portfolio_service.positions(pid)
@@ -250,6 +263,19 @@ class PriceObservationBody(BaseModel):
 @router.post("/api/v1/portfolio-instruments/{instrument_id}/prices", status_code=201)
 def add_price(instrument_id: str, body: PriceObservationBody, request: Request, _: None = Depends(verify_token)):
     return request.app.state.portfolio_service.add_price(instrument_id, body.model_dump())
+
+
+class PricesImportBody(BaseModel):
+    dataset_id: str
+    field_mapping: dict[str, str | None]
+    accept_mode: str = "all_valid"
+
+
+@router.post("/api/v1/portfolios/{pid}/prices/import", status_code=201)
+def import_prices(pid: str, body: PricesImportBody, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.portfolio_service.import_prices(
+        pid, body.dataset_id, body.field_mapping, body.accept_mode
+    )
 
 
 class ValuationBody(BaseModel):

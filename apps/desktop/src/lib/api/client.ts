@@ -116,4 +116,26 @@ export const api = {
   createValuation: (c: ApiConfig, pid: string, asOf: string) =>
     apiFetch<any>(c, `/api/v1/portfolios/${pid}/valuations`, { method: "POST", body: JSON.stringify({ as_of: asOf }) }),
   getValuation: (c: ApiConfig, vid: string) => apiFetch<any>(c, `/api/v1/portfolio-valuations/${vid}`),
+  importTransactions: (
+    c: ApiConfig,
+    pid: string,
+    datasetId: string,
+    fieldMapping: Record<string, string | null>,
+    acceptMode: string
+  ) =>
+    apiFetch<any>(c, `/api/v1/portfolios/${pid}/transactions/import`, {
+      method: "POST",
+      body: JSON.stringify({ dataset_id: datasetId, field_mapping: fieldMapping, accept_mode: acceptMode }),
+    }),
+  importPrices: (
+    c: ApiConfig,
+    pid: string,
+    datasetId: string,
+    fieldMapping: Record<string, string | null>,
+    acceptMode: string
+  ) =>
+    apiFetch<any>(c, `/api/v1/portfolios/${pid}/prices/import`, {
+      method: "POST",
+      body: JSON.stringify({ dataset_id: datasetId, field_mapping: fieldMapping, accept_mode: acceptMode }),
+    }),
 };

@@ -31,17 +31,44 @@ in the schema (`financeos/persistence/schema.py`) so later work has
 somewhere to land, but there is no provider adapter, consent flow, or
 context builder yet.
 
-## Not built: transactions/prices CSV import mapping (FOS-041)
+## Transactions/prices CSV import mapping is now wired (FOS-041/043)
 
-`fixtures/synthetic/portfolio_transactions.csv` and `portfolio_prices.csv`
-exist and are used to document the ledger/valuation known-answer numbers,
-but there is no `/portfolios/{pid}/transactions/import` endpoint yet that
-maps an imported dataset's rows into ledger entries with source-row
-linkage. Transactions and prices are entered one at a time via
-`POST /api/v1/portfolios/{pid}/transactions` and
-`POST /api/v1/portfolio-instruments/{id}/prices`, which **does** use the
-same Decimal-exact ledger/valuator domain code, just without the
-file-import step in front of it.
+`POST /api/v1/portfolios/{pid}/transactions/import` and
+`POST /api/v1/portfolios/{pid}/prices/import` map an **already-committed,
+normalized dataset's** records into ledger transactions / price
+observations, via a caller-chosen `field_mapping` (ledger field name ->
+`dataset_field_id`), each written row carrying `source_record_id` back to
+its originating dataset record (`PortfolioService._load_mapped_rows` /
+`import_transactions` / `import_prices` in
+`financeos/services/portfolio_service.py`). This reuses the existing
+CSV/JSON/JSONL import pipeline for parsing/normalization/provenance — the
+import endpoints only do the dataset-record -> ledger-row mapping step, not
+a second file parser. `fixtures/synthetic/portfolio_transactions.csv` and
+`portfolio_prices.csv` are the known-answer fixtures, now exercised through
+this exact pipeline by
+`tests/integration/test_golden_journey.py::test_transactions_and_prices_csv_import_known_answer`
+and verified live through the UI's new "Import from dataset" section in
+`PortfolioPanel.tsx`.
+
+Two scoped design choices, documented rather than hidden:
+- **Transactions are order-dependent** (oversell detection, weighted-average
+  cost basis), so `accept_mode='all_valid'` processes rows in `occurred_at`
+  order and skips a row only if it alone would violate the ledger (not an
+  arbitrary "first N rows" cutoff); `accept_mode='all_or_nothing'` rejects
+  the whole import (0 rows written) if *any* row is structurally or ledger
+  invalid, mirroring the existing dataset-commit contract
+  (`import_service.py::commit`). Price-observation import has no such
+  ordering dependency, so both modes are straightforward per-row
+  accept/reject.
+- **Instrument identity defaults**: the import contract's field mapping
+  only *requires* `instrument_symbol` for buy/sell/price rows (matching
+  `04-api-contracts.md`'s "map imported records" framing, not every
+  instrument field). When `instrument_display_name`,
+  `instrument_asset_type`, or `instrument_quote_currency` aren't mapped to
+  a column, they default to the symbol, `"equity"`, and the row's
+  `currency_code` respectively — a reasonable default for the common case
+  (one currency, one asset class per file), not a general instrument
+  metadata inference engine.
 
 ## Period-over-period and ratio metrics are now wired (FOS-024)
 

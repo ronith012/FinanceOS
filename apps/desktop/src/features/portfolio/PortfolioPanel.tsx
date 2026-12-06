@@ -20,12 +20,80 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
   const [asOf, setAsOf] = useState("2024-01-01T00:00:00Z");
   const [priceValue, setPriceValue] = useState("");
 
+  const [datasets, setDatasets] = useState<any[]>([]);
+  const [importKind, setImportKind] = useState<"transactions" | "prices">("transactions");
+  const [importDatasetId, setImportDatasetId] = useState("");
+  const [importFields, setImportFields] = useState<any[]>([]);
+  const [importMapping, setImportMapping] = useState<Record<string, string>>({});
+  const [importAcceptMode, setImportAcceptMode] = useState("all_valid");
+  const [importResult, setImportResult] = useState<any | null>(null);
+
+  const TXN_IMPORT_KEYS = [
+    { key: "transaction_type", required: true },
+    { key: "occurred_at", required: true },
+    { key: "currency_code", required: true },
+    { key: "cash_amount", required: false },
+    { key: "quantity", required: false },
+    { key: "unit_price", required: false },
+    { key: "fee_amount", required: false },
+    { key: "instrument_symbol", required: false },
+    { key: "instrument_exchange", required: false },
+    { key: "instrument_display_name", required: false },
+    { key: "instrument_asset_type", required: false },
+    { key: "instrument_quote_currency", required: false },
+  ];
+  const PRICE_IMPORT_KEYS = [
+    { key: "observed_at", required: true },
+    { key: "price", required: true },
+    { key: "currency_code", required: true },
+    { key: "instrument_symbol", required: true },
+    { key: "instrument_exchange", required: false },
+    { key: "instrument_display_name", required: false },
+    { key: "instrument_quote_currency", required: false },
+  ];
+
+  async function loadImportDatasets() {
+    const r = await api.listDatasets(config, workspaceId).catch(() => ({ items: [] }));
+    setDatasets(r.items);
+  }
+
+  async function openImportDataset(did: string) {
+    setImportDatasetId(did);
+    setImportResult(null);
+    if (!did) {
+      setImportFields([]);
+      return;
+    }
+    const detail = await api.getDataset(config, did);
+    setImportFields(detail.fields);
+    setImportMapping({});
+  }
+
+  async function runImport() {
+    if (!selected || !importDatasetId) return;
+    try {
+      const mapping: Record<string, string | null> = {};
+      const keys = importKind === "transactions" ? TXN_IMPORT_KEYS : PRICE_IMPORT_KEYS;
+      for (const k of keys) mapping[k.key] = importMapping[k.key] || null;
+      const r =
+        importKind === "transactions"
+          ? await api.importTransactions(config, selected, importDatasetId, mapping, importAcceptMode)
+          : await api.importPrices(config, selected, importDatasetId, mapping, importAcceptMode);
+      setImportResult(r);
+      await loadPositions(selected);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
+    }
+  }
+
   async function refresh() {
     const r = await api.listPortfolios(config, workspaceId).catch(() => ({ items: [] }));
     setPortfolios(r.items);
   }
   useEffect(() => {
     refresh();
+    loadImportDatasets();
   }, [workspaceId, config.baseUrl, config.token]);
 
   async function create() {
@@ -131,6 +199,81 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
             <input placeholder="cash amount" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} size={10} />
           )}
           <button onClick={addTransaction}>Add</button>
+
+          <h3>Import from dataset</h3>
+          <select value={importKind} onChange={(e) => setImportKind(e.target.value as "transactions" | "prices")}>
+            <option value="transactions">transactions</option>
+            <option value="prices">prices</option>
+          </select>
+          <select value={importDatasetId} onChange={(e) => openImportDataset(e.target.value)}>
+            <option value="">(choose dataset)</option>
+            {datasets.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name} ({d.row_count} rows)
+              </option>
+            ))}
+          </select>
+
+          {importFields.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>ledger field</th>
+                  <th>dataset column</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(importKind === "transactions" ? TXN_IMPORT_KEYS : PRICE_IMPORT_KEYS).map((k) => (
+                  <tr key={k.key}>
+                    <td>
+                      {k.key}
+                      {k.required ? " *" : ""}
+                    </td>
+                    <td>
+                      <select
+                        value={importMapping[k.key] || ""}
+                        onChange={(e) => setImportMapping((m) => ({ ...m, [k.key]: e.target.value }))}
+                      >
+                        <option value="">(unmapped)</option>
+                        {importFields.map((f: any) => (
+                          <option key={f.id} value={f.id}>
+                            {f.source_name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
+          {importFields.length > 0 && (
+            <>
+              <select value={importAcceptMode} onChange={(e) => setImportAcceptMode(e.target.value)}>
+                <option value="all_valid">all_valid (keep valid rows, report rejects)</option>
+                <option value="all_or_nothing">all_or_nothing (atomic)</option>
+              </select>
+              <button onClick={runImport}>Run import</button>
+            </>
+          )}
+
+          {importResult && (
+            <div>
+              <p>
+                imported {importResult.imported_count} · rejected {importResult.rejected_count}
+              </p>
+              {importResult.issues?.length > 0 && (
+                <ul>
+                  {importResult.issues.map((iss: any, idx: number) => (
+                    <li key={idx}>
+                      {iss.source_record_locator}: {iss.code} — {iss.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {positions && (
             <>

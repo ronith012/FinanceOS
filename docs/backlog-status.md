@@ -34,9 +34,9 @@ fully met (see `known-limitations.md` for why).
 | FOS-028 | Recharts visualizations | Not started | |
 | FOS-030–039 | AI adapter, packaging, CI gates | Not started | Deliberately deferred — weeks 7–8 of the roadmap |
 | FOS-040 | Portfolio/instrument/txn/price/valuation schema | Done | `persistence/schema.py` |
-| FOS-041 | Instrument/txn entry + import mapping | Partial | Manual entry via API/UI done; CSV→ledger import mapping not built |
+| FOS-041 | Instrument/txn entry + import mapping | Done | Manual entry via API/UI, plus `POST /portfolios/{pid}/transactions/import` mapping a committed dataset's rows to ledger entries with source linkage |
 | FOS-042 | Pure portfolio ledger | Done | `domain/ledger.py`, known-answer tested |
-| FOS-043 | Price import + as-of valuation | Partial | Manual price entry + full valuation engine done; no price-file import |
+| FOS-043 | Price import + as-of valuation | Done | Manual price entry, `POST /portfolios/{pid}/prices/import` dataset mapping, and the valuation engine, all exercised by `test_transactions_and_prices_csv_import_known_answer` |
 | FOS-044 | Portfolio pages | Partial | Transactions/positions/valuation shown; no allocation view |
 | FOS-045 | Synthetic portfolio fixture + regression suite | Done | `fixtures/synthetic/portfolio_*.csv`, `tests/unit/test_ledger.py`, `test_valuator.py` |
 
@@ -55,10 +55,10 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Transactions/prices CSV import mapping (FOS-041/043) — reuses the
-   existing import pipeline's validator/normalizer almost unchanged.
-2. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
+1. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
    stops needing a manually pasted token.
-3. Apply `scale_power10` before arithmetic across all metric shapes (see
+2. Apply `scale_power10` before arithmetic across all metric shapes (see
    known-limitations.md) — a correctness gap predating this increment,
    noticed while wiring FOS-024.
+3. Recharts visualizations (FOS-028) and the AI adapter/consent flow
+   (FOS-030+) — still untouched, deliberately deferred per the roadmap.
