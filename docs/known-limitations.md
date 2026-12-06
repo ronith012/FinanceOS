@@ -108,17 +108,33 @@ here, matching the rest of this slice), and the `parameters.period_order`/
 neither old nor new code paths — periods are always ordered chronologically
 ascending.
 
-## Pre-existing: `scale_power10` is not applied before arithmetic
+## Fixed: `scale_power10` is now applied before arithmetic
 
-Noticed while wiring `margin_percent`: `financeos/domain/decimal_rules.py`
-has a tested `scale_by_power10()` helper, but no metric function in
-`financeos/domain/metrics.py` (aggregate, period, or the new ratio metrics)
-actually calls it before summing/dividing — `scale_power10` is carried as
-display metadata only. This predates this increment and is unrelated to the
-margin/ratio work; `_run_row_ratio` requires numerator and denominator
-`scale_power10` to match exactly (rejecting the run otherwise) as a stopgap,
-but does not rescale. Fixing this properly means applying the scale before
-arithmetic across all three metric shapes, not just the new ones.
+All three metric shapes in `financeos/domain/metrics.py` now canonicalize
+each value (`value * 10**scale_power10`, via the existing
+`scale_by_power10()` helper) before any addition, division, or comparison,
+per `05-data-rules.md` #3 ("values are converted exactly to canonical base
+unit using decimal power-of-ten scaling"):
+
+- `sum`/`mean` canonicalize every input before combining; the result's
+  `scale_power10` is `0` (it's a true base-unit amount, not one original
+  display value).
+- `min`/`max` compare canonical amounts to find the extreme, but return
+  that entry's *own* original value and scale unchanged — min/max surface
+  a real data point, not a derived combination, so its display scale is
+  preserved for lineage.
+- `change_absolute`/`change_percent` now take the current period's and the
+  previous period's units separately (`metric_change_absolute(current,
+  previous, current_unit, previous_unit)`) and canonicalize each before
+  subtracting, instead of assuming both periods share one scale.
+- `margin_percent`/`ratio` canonicalize numerator and denominator
+  independently before dividing; `analysis_service._run_row_ratio` no
+  longer rejects a run just because numerator/denominator display scales
+  differ (that stopgap check is removed — it's handled correctly now).
+
+Covered by new unit tests in `tests/unit/test_metrics.py` (mixed-scale
+sum/mean/min/max, cross-period change with differing scale, ratio with
+differing scale) and the existing full suite (71 tests) still passes.
 
 ## A real design boundary, not a bug: currency is column-level metadata
 

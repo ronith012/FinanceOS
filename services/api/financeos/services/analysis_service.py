@@ -126,7 +126,7 @@ class AnalysisService:
             parameters = {"numerator_field_id": numerator_field_id, "denominator_field_id": denominator_field_id}
             output_field_id = numerator_field_id
             results, db_writes = self._run_row_ratio(
-                metric_id, metric_fn, numerator_field_id, denominator_field_id, group_by_field_ids
+                metric_fn, numerator_field_id, denominator_field_id, group_by_field_ids
             )
         else:
             raise ValidationErrorApp(f"metric '{metric_id}' is not wired for analysis runs")
@@ -262,7 +262,7 @@ class AnalysisService:
                             f"group '{group_key}' period '{period_text}' has units/currency "
                             "incompatible with the prior period"
                         )
-                result = metric_fn(dec, prev_dec, unit)
+                result = metric_fn(dec, prev_dec, unit, prev_unit)
                 dimension_key = f"{group_key}|period={period_text}"
                 lineage = [(record_id, value_field_id, "current")]
                 if previous is not None:
@@ -274,7 +274,6 @@ class AnalysisService:
 
     def _run_row_ratio(
         self,
-        metric_id: str,
         metric_fn,
         numerator_field_id: str,
         denominator_field_id: str,
@@ -306,21 +305,8 @@ class AnalysisService:
                 raise UnitMismatchError(
                     f"record '{record_id}': numerator and denominator units are incompatible"
                 )
-            if (
-                num_dec is not None
-                and den_dec is not None
-                and num_unit.scale_power10 != den_unit.scale_power10
-            ):
-                raise ValidationErrorApp(
-                    f"record '{record_id}': numerator and denominator have incompatible display "
-                    "scale; rescale to a common scale before computing margin/ratio"
-                )
-
             try:
-                if metric_id == "margin_percent":
-                    result = metric_fn(num_dec, den_dec, num_unit.currency_code or den_unit.currency_code)
-                else:
-                    result = metric_fn(num_dec, den_dec, num_unit, den_unit)
+                result = metric_fn(num_dec, den_dec, num_unit, den_unit)
             except ValueError as exc:
                 raise UnitMismatchError(str(exc)) from exc
 
