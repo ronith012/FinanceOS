@@ -20,6 +20,31 @@ by `(company, currency)`:
 A currency-unaware `sum` over the whole `revenue` column (ungrouped) MUST be
 rejected with `UNIT_MISMATCH` because USD and EUR values are present.
 
+Grouped by `company` with `period` as the period field, `change_absolute`
+and `change_percent` have known answers:
+
+| Group | Q1 -> Q2 change_absolute | change_percent |
+|---|---|---|
+| Acme Synthetic Corp | 200000 | 20.0 |
+| Globex Synthetic Inc | 200000 | 40.0 |
+
+(Q1 itself is always the first period in its group, so its `change_*`
+result is null — there is no prior period to compare against.)
+
+## `company_margin.csv`
+
+Same two synthetic companies/periods/currencies as `company_revenue.csv`,
+with a second numeric column `cost` so `margin_percent` and `ratio` can be
+computed per row (`revenue` as numerator, `cost` as denominator). Known
+answers:
+
+| Row | margin_percent (revenue/cost × 100) | ratio (revenue/cost) |
+|---|---|---|
+| Acme / 2024-Q1 | 125 | 1.25 |
+| Acme / 2024-Q2 | null, issue `ZERO_DENOMINATOR` (`cost` is 0) | same |
+| Globex / 2024-Q1 | 200 | 2 |
+| Globex / 2024-Q2 | 200 | 2 |
+
 ## `portfolio_transactions.csv` + `portfolio_prices.csv`
 
 One synthetic portfolio, one synthetic instrument `SYNA` (fictional

@@ -8,8 +8,16 @@ export function DatasetPanel({ config, workspaceId }: { config: ApiConfig; works
   const [provenance, setProvenance] = useState<any | null>(null);
   const [metricId, setMetricId] = useState("sum");
   const [valueFieldId, setValueFieldId] = useState("");
+  const [periodFieldId, setPeriodFieldId] = useState("");
+  const [numeratorFieldId, setNumeratorFieldId] = useState("");
+  const [denominatorFieldId, setDenominatorFieldId] = useState("");
+  const [groupByFieldId, setGroupByFieldId] = useState("");
   const [analysisResult, setAnalysisResult] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const AGGREGATE_METRICS = ["count", "sum", "mean", "min", "max"];
+  const PERIOD_METRICS = ["change_absolute", "change_percent"];
+  const RATIO_METRICS = ["margin_percent", "ratio"];
 
   useEffect(() => {
     api.listDatasets(config, workspaceId).then((r) => setDatasets(r.items)).catch(() => {});
@@ -23,7 +31,13 @@ export function DatasetPanel({ config, workspaceId }: { config: ApiConfig; works
       setRecords(rec.items);
       setProvenance(null);
       setAnalysisResult(null);
-      if (detail.fields.length) setValueFieldId(detail.fields[0].id);
+      if (detail.fields.length) {
+        setValueFieldId(detail.fields[0].id);
+        setNumeratorFieldId(detail.fields[0].id);
+        setDenominatorFieldId(detail.fields[0].id);
+        setPeriodFieldId(detail.fields[0].id);
+      }
+      setGroupByFieldId("");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
     }
@@ -39,7 +53,22 @@ export function DatasetPanel({ config, workspaceId }: { config: ApiConfig; works
 
   async function runMetric() {
     try {
-      const r = await api.runAnalysis(config, workspaceId, metricId, valueFieldId, []);
+      const groupByFieldIds = groupByFieldId ? [groupByFieldId] : [];
+      const r = PERIOD_METRICS.includes(metricId)
+        ? await api.runAnalysis(config, workspaceId, {
+            metricId,
+            groupByFieldIds,
+            valueFieldId,
+            periodFieldId,
+          })
+        : RATIO_METRICS.includes(metricId)
+        ? await api.runAnalysis(config, workspaceId, {
+            metricId,
+            groupByFieldIds,
+            numeratorFieldId,
+            denominatorFieldId,
+          })
+        : await api.runAnalysis(config, workspaceId, { metricId, groupByFieldIds, valueFieldId });
       setAnalysisResult(r);
     } catch (e) {
       setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
@@ -96,17 +125,79 @@ export function DatasetPanel({ config, workspaceId }: { config: ApiConfig; works
 
           <h3>Run a metric</h3>
           <select value={metricId} onChange={(e) => setMetricId(e.target.value)}>
-            {["count", "sum", "mean", "min", "max"].map((m) => (
+            {[...AGGREGATE_METRICS, ...PERIOD_METRICS, ...RATIO_METRICS].map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>
-          <select value={valueFieldId} onChange={(e) => setValueFieldId(e.target.value)}>
-            {selected.fields.map((f: any) => (
-              <option key={f.id} value={f.id}>
-                {f.display_name}
-              </option>
-            ))}
-          </select>
+
+          {PERIOD_METRICS.includes(metricId) ? (
+            <>
+              <label>
+                value field{" "}
+                <select value={valueFieldId} onChange={(e) => setValueFieldId(e.target.value)}>
+                  {selected.fields.map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                period field{" "}
+                <select value={periodFieldId} onChange={(e) => setPeriodFieldId(e.target.value)}>
+                  {selected.fields.map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : RATIO_METRICS.includes(metricId) ? (
+            <>
+              <label>
+                numerator field{" "}
+                <select value={numeratorFieldId} onChange={(e) => setNumeratorFieldId(e.target.value)}>
+                  {selected.fields.map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                denominator field{" "}
+                <select value={denominatorFieldId} onChange={(e) => setDenominatorFieldId(e.target.value)}>
+                  {selected.fields.map((f: any) => (
+                    <option key={f.id} value={f.id}>
+                      {f.display_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <select value={valueFieldId} onChange={(e) => setValueFieldId(e.target.value)}>
+              {selected.fields.map((f: any) => (
+                <option key={f.id} value={f.id}>
+                  {f.display_name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <label>
+            group by (optional){" "}
+            <select value={groupByFieldId} onChange={(e) => setGroupByFieldId(e.target.value)}>
+              <option value="">(none)</option>
+              {selected.fields.map((f: any) => (
+                <option key={f.id} value={f.id}>
+                  {f.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <button onClick={runMetric}>Run</button>
 
           {analysisResult && (

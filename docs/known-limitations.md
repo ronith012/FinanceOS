@@ -43,15 +43,35 @@ linkage. Transactions and prices are entered one at a time via
 same Decimal-exact ledger/valuator domain code, just without the
 file-import step in front of it.
 
-## Not built: period-over-period metrics wired to the API
+## Period-over-period and ratio metrics are now wired (FOS-024)
 
-`change_absolute`, `change_percent`, `margin_percent`, and `ratio` are
-implemented and unit-tested in `financeos/domain/metrics.py` (including the
-null/zero-denominator rules from `05-data-rules.md` §4), but
-`POST /api/v1/workspaces/{wid}/analysis-runs` only wires up the aggregate
-metrics (`count`/`sum`/`mean`/`min`/`max`) over a single value field with
-one level of grouping. Multi-field/multi-dataset period comparisons are the
-next analysis-engine increment (FOS-024).
+`change_absolute`/`change_percent` (via `value_field_id` + `period_field_id`,
+ordered chronologically within each `group_by_field_ids` group) and
+`margin_percent`/`ratio` (via `numerator_field_id` + `denominator_field_id`,
+read from the same record, with `group_by_field_ids` only labeling results)
+are wired into `POST /api/v1/workspaces/{wid}/analysis-runs` and exercised
+end-to-end by `tests/integration/test_golden_journey.py` against
+`fixtures/synthetic/company_revenue.csv` and the new
+`fixtures/synthetic/company_margin.csv`. A group/period combination with
+more than one row is rejected (`VALIDATION_ERROR`) rather than picking an
+arbitrary row, per `05-data-rules.md` §5. Not yet done: multi-dataset
+comparisons (the spec's `dataset_ids` list is still implicitly single-dataset
+here, matching the rest of this slice), and the `parameters.period_order`/
+`zero_baseline` knobs shown in `04-api-contracts.md` §5 are accepted by
+neither old nor new code paths — periods are always ordered chronologically
+ascending.
+
+## Pre-existing: `scale_power10` is not applied before arithmetic
+
+Noticed while wiring `margin_percent`: `financeos/domain/decimal_rules.py`
+has a tested `scale_by_power10()` helper, but no metric function in
+`financeos/domain/metrics.py` (aggregate, period, or the new ratio metrics)
+actually calls it before summing/dividing — `scale_power10` is carried as
+display metadata only. This predates this increment and is unrelated to the
+margin/ratio work; `_run_row_ratio` requires numerator and denominator
+`scale_power10` to match exactly (rejecting the run otherwise) as a stopgap,
+but does not rescale. Fixing this properly means applying the scale before
+arithmetic across all three metric shapes, not just the new ones.
 
 ## A real design boundary, not a bug: currency is column-level metadata
 

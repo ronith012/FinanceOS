@@ -118,6 +118,129 @@ def test_import_commit_browse_provenance_and_metric(client):
     assert globex["value"] == "1200000"
 
 
+def test_period_change_metrics_known_answer(client):
+    wid = _create_workspace(client)
+    csv_bytes = (FIXTURES / "company_revenue.csv").read_bytes()
+
+    preview = client.post(
+        f"/api/v1/workspaces/{wid}/imports/preview",
+        files={"file": ("company_revenue.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={"file_format": "csv"},
+    )
+    import_id = preview.json()["import_id"]
+    client.post(
+        f"/api/v1/workspaces/{wid}/imports/{import_id}/validate",
+        json={
+            "dataset_name": "Synthetic revenue",
+            "fields": [
+                {"source_name": "company", "semantic_type": "text"},
+                {"source_name": "revenue", "semantic_type": "decimal"},
+                {"source_name": "period", "semantic_type": "text"},
+                {"source_name": "currency", "semantic_type": "text"},
+            ],
+        },
+    )
+    commit = client.post(
+        f"/api/v1/workspaces/{wid}/imports/{import_id}/commit",
+        json={"accept_mode": "all_or_nothing"},
+    )
+    dataset_id = commit.json()["dataset_id"]
+    fields = {f["display_name"]: f["id"] for f in client.get(f"/api/v1/datasets/{dataset_id}").json()["fields"]}
+
+    run = client.post(
+        f"/api/v1/workspaces/{wid}/analysis-runs",
+        json={
+            "metric_id": "change_percent",
+            "value_field_id": fields["revenue"],
+            "period_field_id": fields["period"],
+            "group_by_field_ids": [fields["company"]],
+        },
+    )
+    assert run.status_code == 201, run.text
+    results = run.json()["results"]
+    acme_q2 = next(r for r in results if "Acme" in r["dimension_key"] and "Q2" in r["dimension_key"])
+    globex_q2 = next(r for r in results if "Globex" in r["dimension_key"] and "Q2" in r["dimension_key"])
+    acme_q1 = next(r for r in results if "Acme" in r["dimension_key"] and "Q1" in r["dimension_key"])
+    assert acme_q2["value"] == "20.0"
+    assert globex_q2["value"] == "40.0"
+    assert acme_q1["value"] is None  # first period in its group has no prior value
+
+    run_abs = client.post(
+        f"/api/v1/workspaces/{wid}/analysis-runs",
+        json={
+            "metric_id": "change_absolute",
+            "value_field_id": fields["revenue"],
+            "period_field_id": fields["period"],
+            "group_by_field_ids": [fields["company"]],
+        },
+    )
+    assert run_abs.status_code == 201
+    abs_results = {r["dimension_key"]: r for r in run_abs.json()["results"]}
+    acme_abs_q2 = next(v for k, v in abs_results.items() if "Acme" in k and "Q2" in k)
+    assert acme_abs_q2["value"] == "200000"
+
+
+def test_margin_and_ratio_known_answer(client):
+    wid = _create_workspace(client)
+    csv_bytes = (FIXTURES / "company_margin.csv").read_bytes()
+
+    preview = client.post(
+        f"/api/v1/workspaces/{wid}/imports/preview",
+        files={"file": ("company_margin.csv", io.BytesIO(csv_bytes), "text/csv")},
+        data={"file_format": "csv"},
+    )
+    import_id = preview.json()["import_id"]
+    client.post(
+        f"/api/v1/workspaces/{wid}/imports/{import_id}/validate",
+        json={
+            "dataset_name": "Synthetic margin",
+            "fields": [
+                {"source_name": "company", "semantic_type": "text"},
+                {"source_name": "period", "semantic_type": "text"},
+                {"source_name": "revenue", "semantic_type": "decimal"},
+                {"source_name": "cost", "semantic_type": "decimal"},
+                {"source_name": "currency", "semantic_type": "text"},
+            ],
+        },
+    )
+    commit = client.post(
+        f"/api/v1/workspaces/{wid}/imports/{import_id}/commit",
+        json={"accept_mode": "all_or_nothing"},
+    )
+    dataset_id = commit.json()["dataset_id"]
+    fields = {f["display_name"]: f["id"] for f in client.get(f"/api/v1/datasets/{dataset_id}").json()["fields"]}
+
+    margin_run = client.post(
+        f"/api/v1/workspaces/{wid}/analysis-runs",
+        json={
+            "metric_id": "margin_percent",
+            "numerator_field_id": fields["revenue"],
+            "denominator_field_id": fields["cost"],
+            "group_by_field_ids": [fields["company"]],
+        },
+    )
+    assert margin_run.status_code == 201, margin_run.text
+    results = margin_run.json()["results"]
+    assert len(results) == 4
+    globex_results = [r for r in results if "Globex" in r["dimension_key"]]
+    assert all(r["value"] == "200" for r in globex_results)
+    acme_zero_cost = next(r for r in results if r["value"] is None)
+    assert acme_zero_cost["issue_code"] == "ZERO_DENOMINATOR"
+
+    ratio_run = client.post(
+        f"/api/v1/workspaces/{wid}/analysis-runs",
+        json={
+            "metric_id": "ratio",
+            "numerator_field_id": fields["revenue"],
+            "denominator_field_id": fields["cost"],
+        },
+    )
+    assert ratio_run.status_code == 201
+    ratio_values = {r["value"] for r in ratio_run.json()["results"] if r["value"] is not None}
+    assert "1.25" in ratio_values
+    assert "2" in ratio_values
+
+
 def test_portfolio_ledger_and_valuation_known_answer(client):
     wid = _create_workspace(client)
     portfolio = client.post(

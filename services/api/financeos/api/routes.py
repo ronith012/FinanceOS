@@ -149,14 +149,24 @@ def list_metrics(request: Request, _: None = Depends(verify_token)):
 class AnalysisRunBody(BaseModel):
     metric_id: str
     metric_version: int = 1
-    value_field_id: str
+    value_field_id: str | None = None
     group_by_field_ids: list[str] = []
+    period_field_id: str | None = None
+    numerator_field_id: str | None = None
+    denominator_field_id: str | None = None
 
 
 @router.post("/api/v1/workspaces/{wid}/analysis-runs", status_code=201)
 def create_analysis_run(wid: str, body: AnalysisRunBody, request: Request, _: None = Depends(verify_token)):
     return request.app.state.analysis_service.run(
-        wid, body.metric_id, body.value_field_id, body.group_by_field_ids, body.metric_version
+        wid,
+        body.metric_id,
+        body.value_field_id,
+        body.group_by_field_ids,
+        body.metric_version,
+        period_field_id=body.period_field_id,
+        numerator_field_id=body.numerator_field_id,
+        denominator_field_id=body.denominator_field_id,
     )
 
 

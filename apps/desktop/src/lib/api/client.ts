@@ -75,10 +75,28 @@ export const api = {
   getRecords: (c: ApiConfig, did: string) => apiFetch<{ items: any[] }>(c, `/api/v1/datasets/${did}/records`),
   getProvenance: (c: ApiConfig, rid: string) => apiFetch<any>(c, `/api/v1/records/${rid}/provenance`),
 
-  runAnalysis: (c: ApiConfig, wid: string, metricId: string, valueFieldId: string, groupByFieldIds: string[]) =>
+  runAnalysis: (
+    c: ApiConfig,
+    wid: string,
+    params: {
+      metricId: string;
+      groupByFieldIds?: string[];
+      valueFieldId?: string;
+      periodFieldId?: string;
+      numeratorFieldId?: string;
+      denominatorFieldId?: string;
+    }
+  ) =>
     apiFetch<any>(c, `/api/v1/workspaces/${wid}/analysis-runs`, {
       method: "POST",
-      body: JSON.stringify({ metric_id: metricId, value_field_id: valueFieldId, group_by_field_ids: groupByFieldIds }),
+      body: JSON.stringify({
+        metric_id: params.metricId,
+        group_by_field_ids: params.groupByFieldIds ?? [],
+        value_field_id: params.valueFieldId,
+        period_field_id: params.periodFieldId,
+        numerator_field_id: params.numeratorFieldId,
+        denominator_field_id: params.denominatorFieldId,
+      }),
     }),
 
   listPortfolios: (c: ApiConfig, wid: string) => apiFetch<{ items: any[] }>(c, `/api/v1/workspaces/${wid}/portfolios`),

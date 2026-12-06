@@ -27,8 +27,8 @@ fully met (see `known-limitations.md` for why).
 | FOS-021 | Unit/currency compatibility | Partial | Currency isolation enforced; unit dimension is exact-label match only |
 | FOS-022 | Date/period parser + TZ policy | Done | `domain/dates.py`, unit-tested |
 | FOS-023 | Metric registry: count/sum/mean/min/max | Done | `domain/metrics.py`, wired to `/analysis-runs` |
-| FOS-024 | change/percent/margin/ratio | Partial | Implemented + unit-tested; not yet wired to the analysis-run endpoint |
-| FOS-025 | Persist run + lineage | Done | For the wired aggregate metrics |
+| FOS-024 | change/percent/margin/ratio | Done | Wired to `/analysis-runs` via `period_field_id` / `numerator_field_id` / `denominator_field_id`; see known-limitations.md for the remaining multi-dataset/`period_order` gap |
+| FOS-025 | Persist run + lineage | Done | For all four wired metric shapes (aggregate, period, row-ratio) |
 | FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
 | FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
 | FOS-028 | Recharts visualizations | Not started | |
@@ -55,9 +55,10 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Wire `change_percent`/`margin_percent`/`ratio` into the analysis-run
-   endpoint (FOS-024 completion) — the domain code and tests already exist.
-2. Transactions/prices CSV import mapping (FOS-041/043) — reuses the
+1. Transactions/prices CSV import mapping (FOS-041/043) — reuses the
    existing import pipeline's validator/normalizer almost unchanged.
-3. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
+2. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
    stops needing a manually pasted token.
+3. Apply `scale_power10` before arithmetic across all metric shapes (see
+   known-limitations.md) — a correctness gap predating this increment,
+   noticed while wiring FOS-024.
