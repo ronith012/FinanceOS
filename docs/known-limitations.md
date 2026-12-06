@@ -6,22 +6,42 @@ driving the golden workflow). It deliberately does **not** implement the
 full MVP in `../01-prd.md` (none of the eight weeks could fit in one
 increment). What's here, what's stubbed, and why:
 
-## Not built: the Tauri shell
+## The Tauri shell is now real (FOS-003/004)
 
-`apps/desktop/src-tauri/` only has placeholder config
-(`tauri.conf.json`), not a working Tauri 2 project. **This machine has no
-`cargo`/`rustc` installed**, so no Tauri target could be compiled or even
-`cargo check`'d here. The UI (`apps/desktop/src/`) is a normal Vite/React/TS
-app that currently talks to the FastAPI service directly over
-`http://127.0.0.1:<port>` with a session token typed into a dev-only
-"Connection" form (held in `sessionStorage`, never written to disk). The
-service itself still enforces loopback-only binding, an ephemeral
-per-launch bearer token, and a restrictive CORS origin list
-(`financeos/api/app.py`), matching `06-security-testing.md` — what's
-missing is the native host that would hand the UI its port/token
-automatically and remove the manual entry step. Installing Rust and
-running `cargo tauri init` inside `apps/desktop/` is the next step
-(FOS-003/004).
+`apps/desktop/src-tauri/` is a working Tauri 2 project (Rust toolchain
+installed via rustup, scaffolded with `npx tauri init`, then hand-wired).
+`src/lib.rs` spawns `services/api/.venv/bin/python -m financeos.main` as a
+managed child process on startup, reads its `{"port":...,"token":...}`
+stdout handshake line, and exposes it to the frontend through a
+`get_connection` command plus a `sidecar-ready` event
+(`apps/desktop/src/lib/tauri/sidecar.ts`). `App.tsx` uses this
+automatically when running inside Tauri (`isTauri()`) and only falls back
+to the manual-paste `ConnectionSettings` form when run as a plain
+browser tab against the Vite dev server. The child sidecar is killed when
+the main window is destroyed. CSP stays restrictive and
+`capabilities/default.json` grants only `core:default` — the webview has
+no filesystem/shell access, matching `06-security-testing.md`.
+
+Verified live: `cargo check` and `tsc -b` both pass, and running
+`npm run tauri dev` spawns the real `financeos.main` sidecar as a child of
+the compiled Rust binary, which binds loopback-only, prints its handshake,
+and correctly rejects unauthenticated requests
+(`401 missing bearer session token`) until the emitted token is used.
+
+Two things not solved here, left as known gaps:
+- **Dev-mode hot-reload leaks sidecar processes.** `tauri dev`'s file
+  watcher restarts the Rust binary by killing the old process outright
+  (not via a window-close event), so the `on_window_event(Destroyed)`
+  cleanup in `lib.rs` never runs for it and the old Python child is
+  reparented to init rather than killed. This doesn't affect `tauri
+  build` (no watcher, no repeated restarts) or normal app usage/quit —
+  only iterative `tauri dev` editing sessions, where a stray
+  `financeos.main` process can accumulate per rebuild.
+- **Not yet bundled as a Tauri sidecar binary for distribution.** The
+  child process is spawned by locating `services/api/.venv/bin/python`
+  directly, which assumes that virtualenv already exists on the machine.
+  Packaging a real distributable (bundling or embedding a Python runtime)
+  is FOS-030+ (deliberately deferred).
 
 ## Not built: AI assistant (FOS-030..034)
 

@@ -8,8 +8,8 @@ fully met (see `known-limitations.md` for why).
 |---|---|---|---|
 | FOS-001 | Repo structure, license, CI | Partial | Layout + git repo done; no CI, license, or CODEOWNERS yet |
 | FOS-002 | Domain IDs, decimal/API conventions | Done | `ids.py`, `decimal_rules.py`, `errors.py`, `/api/v1` |
-| FOS-003 | Tauri 2 + React shell | Partial | React UI done (`apps/desktop/src`); no Tauri host — no cargo/rustc on this machine |
-| FOS-004 | FastAPI sidecar + lifecycle handshake | Partial | `main.py` binds loopback, prints `{port,token}`; no Tauri-side crash detection (no Tauri host) |
+| FOS-003 | Tauri 2 + React shell | Done | Real Tauri 2 project in `apps/desktop/src-tauri`; `cargo check` and a live `tauri dev` run verified |
+| FOS-004 | FastAPI sidecar + lifecycle handshake | Partial | Rust host spawns `financeos.main`, reads the `{port,token}` handshake, exposes it via command+event, kills the child on window close; no restart-on-crash or dev-mode orphan cleanup (see known-limitations.md) |
 | FOS-005 | Typed API client + contract check | Partial | Hand-written TS client; no OpenAPI codegen/diff in CI |
 | FOS-006 | Workspace location selection + diagnostics | Not started | |
 | FOS-007 | Global search/command palette | Not started | |
@@ -55,10 +55,11 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Install Rust and scaffold the real Tauri 2 host (FOS-003/004) so the UI
-   stops needing a manually pasted token.
-2. Apply `scale_power10` before arithmetic across all metric shapes (see
+1. Apply `scale_power10` before arithmetic across all metric shapes (see
    known-limitations.md) — a correctness gap predating this increment,
    noticed while wiring FOS-024.
-3. Recharts visualizations (FOS-028) and the AI adapter/consent flow
+2. Recharts visualizations (FOS-028) and the AI adapter/consent flow
    (FOS-030+) — still untouched, deliberately deferred per the roadmap.
+3. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
+   distribution instead of relying on a pre-existing `.venv` on the dev
+   machine (see known-limitations.md).

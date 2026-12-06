@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { ApiConfig } from "../../lib/api/client";
 
 /**
- * In the packaged app the Tauri host performs the sidecar handshake and the
- * UI never asks for this. This dev-mode form exists only because no
- * Rust/cargo toolchain was available to build apps/desktop/src-tauri here
- * (see docs/known-limitations.md). The token is kept in sessionStorage
- * only, cleared when the tab closes, never written to disk.
+ * In the Tauri shell the host performs the sidecar handshake automatically
+ * (src-tauri/src/lib.rs) and this form is never rendered (see App.tsx). It's
+ * only shown when running the plain Vite dev server directly in a browser
+ * tab, for manual testing without the native shell. The token is kept in
+ * sessionStorage only, cleared when the tab closes, never written to disk.
  */
 export function ConnectionSettings({
   config,

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiConfig } from "./lib/api/client";
+import { isTauri, getSidecarConnection } from "./lib/tauri/sidecar";
 import { ConnectionSettings } from "./features/workspace/ConnectionSettings";
 import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { ImportPanel } from "./features/import/ImportPanel";
@@ -8,7 +9,7 @@ import { PortfolioPanel } from "./features/portfolio/PortfolioPanel";
 
 type Tab = "import" | "data" | "portfolio";
 
-function loadConfig(): ApiConfig {
+function loadDevConfig(): ApiConfig {
   return {
     baseUrl: sessionStorage.getItem("financeos.baseUrl") ?? "http://127.0.0.1:8000",
     token: sessionStorage.getItem("financeos.token") ?? "",
@@ -16,9 +17,15 @@ function loadConfig(): ApiConfig {
 }
 
 export default function App() {
-  const [config, setConfig] = useState<ApiConfig>(loadConfig());
+  const [config, setConfig] = useState<ApiConfig | null>(isTauri() ? null : loadDevConfig());
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("import");
+
+  useEffect(() => {
+    if (isTauri()) {
+      getSidecarConnection().then(setConfig);
+    }
+  }, []);
 
   function updateConfig(next: ApiConfig) {
     sessionStorage.setItem("financeos.baseUrl", next.baseUrl);
@@ -26,11 +33,20 @@ export default function App() {
     setConfig(next);
   }
 
+  if (!config) {
+    return (
+      <div className="app">
+        <h1>FinanceOS</h1>
+        <p>Starting local service…</p>
+      </div>
+    );
+  }
+
   return (
     <div className="app">
       <h1>FinanceOS</h1>
       <p>Local-first financial research terminal — synthetic data only in this build.</p>
-      <ConnectionSettings config={config} onChange={updateConfig} />
+      {!isTauri() && <ConnectionSettings config={config} onChange={updateConfig} />}
       <WorkspacePanel config={config} selected={workspaceId} onSelect={setWorkspaceId} />
 
       {workspaceId && (
