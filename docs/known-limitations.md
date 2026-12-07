@@ -41,7 +41,9 @@ Two things not solved here, left as known gaps:
   child process is spawned by locating `services/api/.venv/bin/python`
   directly, which assumes that virtualenv already exists on the machine.
   Packaging a real distributable (bundling or embedding a Python runtime)
-  is FOS-030+ (deliberately deferred).
+  falls under the FOS-030+ range but is not deferred with the rest of
+  it — it blocks shipping a real build, so it's top of
+  `backlog-status.md`'s "Suggested next slice."
 
 ## Not built: AI assistant (FOS-030..034)
 
