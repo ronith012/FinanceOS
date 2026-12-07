@@ -28,7 +28,7 @@ the compiled Rust binary, which binds loopback-only, prints its handshake,
 and correctly rejects unauthenticated requests
 (`401 missing bearer session token`) until the emitted token is used.
 
-Two things not solved here, left as known gaps:
+One thing not solved here, left as a known gap:
 - **Dev-mode hot-reload leaks sidecar processes.** `tauri dev`'s file
   watcher restarts the Rust binary by killing the old process outright
   (not via a window-close event), so the `on_window_event(Destroyed)`
@@ -37,13 +37,49 @@ Two things not solved here, left as known gaps:
   build` (no watcher, no repeated restarts) or normal app usage/quit —
   only iterative `tauri dev` editing sessions, where a stray
   `financeos.main` process can accumulate per rebuild.
-- **Not yet bundled as a Tauri sidecar binary for distribution.** The
-  child process is spawned by locating `services/api/.venv/bin/python`
-  directly, which assumes that virtualenv already exists on the machine.
-  Packaging a real distributable (bundling or embedding a Python runtime)
-  falls under the FOS-030+ range but is not deferred with the rest of
-  it — it blocks shipping a real build, so it's top of
-  `backlog-status.md`'s "Suggested next slice."
+
+## Fixed: the sidecar is now bundled as a real Tauri binary (packaging)
+
+A release build no longer assumes a `.venv` exists on the machine.
+`services/api/build_sidecar.sh` freezes `services/api/sidecar_entry.py`
+(a thin wrapper around `financeos.main.main()`) into a standalone,
+dependency-free binary with PyInstaller (`--onefile`), named
+`financeos-sidecar-<rust-target-triple>` per Tauri's `externalBin`
+convention, and drops it into `apps/desktop/src-tauri/binaries/`. It's
+wired into `tauri.conf.json`'s `bundle.externalBin` and
+`beforeBuildCommand` (so `npm run tauri build` runs it automatically),
+and the `shell:allow-execute` capability in `capabilities/default.json`
+scopes execution to that one sidecar.
+
+`lib.rs` now branches on `cfg!(debug_assertions)`:
+- **Dev builds** (`tauri dev`) still spawn
+  `services/api/.venv/bin/python -m financeos.main` directly
+  (`spawn_sidecar_dev`), so editing the Python source takes effect on
+  the next restart without rebuilding the PyInstaller binary — fast
+  iteration is preserved.
+- **Release builds** (`tauri build`) resolve and spawn the bundled
+  binary through `tauri-plugin-shell`'s sidecar API
+  (`spawn_sidecar_bundled`), reading its stdout/stderr via the plugin's
+  async event channel instead of a raw `std::process::Child`. A new
+  `SidecarChild` enum (`Dev` / `Bundled`) lets the existing
+  `on_window_event(Destroyed)` cleanup kill either kind uniformly.
+
+Verified live: `cargo build --release` + `npx tauri build --no-bundle`
+produces `target/release/app` and a copied-alongside
+`target/release/financeos-sidecar`; running the release binary spawns
+the frozen sidecar (no Python process in the tree), which binds
+loopback-only, serves `GET /health` (200), and rejects an unauthenticated
+`GET /api/v1/capabilities` (401) exactly like the dev-mode sidecar. A
+separate `cargo build` (debug) run confirmed the dev path is unchanged —
+it still spawns `.venv/bin/python -m financeos.main`.
+
+Two scoped simplifications, not general solutions:
+- Only the current machine's host target triple
+  (`aarch64-apple-darwin` here) is built and bundled; cross-compiling
+  the sidecar for other platforms/architectures isn't set up.
+- `build_sidecar.sh` isn't run in CI (there is none yet — FOS-001), so a
+  stale `binaries/` directory from a previous build could silently ship
+  in a release if the script isn't re-run before `tauri build`.
 
 ## Not built: AI assistant (FOS-030..034)
 

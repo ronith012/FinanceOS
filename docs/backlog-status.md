@@ -32,7 +32,7 @@ fully met (see `known-limitations.md` for why).
 | FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
 | FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
 | FOS-028 | Recharts visualizations | Not started | |
-| FOS-030–039 | AI adapter, packaging, CI gates | Not started | AI adapter/consent flow and CI gates deliberately deferred (weeks 7–8 of the roadmap); sidecar-bundling (packaging) is carved out and promoted — see "Suggested next slice" |
+| FOS-030–039 | AI adapter, packaging, CI gates | Partial | AI adapter/consent flow and CI gates deliberately deferred (weeks 7–8 of the roadmap); sidecar-bundling (packaging) is done — see known-limitations.md |
 | FOS-040 | Portfolio/instrument/txn/price/valuation schema | Done | `persistence/schema.py` |
 | FOS-041 | Instrument/txn entry + import mapping | Done | Manual entry via API/UI, plus `POST /portfolios/{pid}/transactions/import` mapping a committed dataset's rows to ledger entries with source linkage |
 | FOS-042 | Pure portfolio ledger | Done | `domain/ledger.py`, known-answer tested |
@@ -55,9 +55,8 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
-   distribution instead of relying on a pre-existing `.venv` on the dev
-   machine (see known-limitations.md) — blocks shipping a real build, so
-   it now ranks above new feature work.
-2. Recharts visualizations (FOS-028) and the AI adapter/consent flow
+1. Recharts visualizations (FOS-028) and the AI adapter/consent flow
    (FOS-030+) — still untouched, deliberately deferred per the roadmap.
+2. The dev-mode hot-reload sidecar-process leak (see known-limitations.md)
+   — low-priority cleanup; doesn't affect `tauri build` or normal usage,
+   only iterative `tauri dev` editing sessions.

@@ -18,8 +18,14 @@ apps/desktop/dist/
 financeos_archive/
 financeos_workspace.db
 
-# Rust/Tauri (not buildable in this environment; see docs/known-limitations.md)
+# Rust/Tauri build output
 apps/desktop/src-tauri/target/
+
+# PyInstaller sidecar build artifacts (rebuilt by services/api/build_sidecar.sh;
+# see docs/known-limitations.md)
+services/api/build/
+services/api/*.spec
+apps/desktop/src-tauri/binaries/
 
 # OS
 .DS_Store
