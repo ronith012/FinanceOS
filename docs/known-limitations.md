@@ -81,6 +81,30 @@ Two scoped simplifications, not general solutions:
   stale `binaries/` directory from a previous build could silently ship
   in a release if the script isn't re-run before `tauri build`.
 
+## Fixed: analysis-run results now render as a chart (FOS-028)
+
+`apps/desktop/src/features/data/AnalysisChart.tsx` adds a Recharts bar
+chart under the existing results table in the dataset panel. It plots
+every metric shape generically — aggregate (one bar per group), period
+(one bar per period), and row-ratio (one bar per record) — by charting
+`dimension_key` (shortened to its last `|`-separated component, e.g.
+`period=2024-Q2` instead of the full `Acme Synthetic Corp|period=2024-Q2`)
+against the parsed numeric `value`, with the result's currency/unit code
+shown in the tooltip. Rows with a null `value` (an `issue_code` like
+`ZERO_DENOMINATOR`) are excluded from the chart and counted in a note
+below it, rather than plotted as zero.
+
+Verified live: ran the full UI flow in a real browser against a real
+backend — created a workspace, imported `company_revenue.csv`, ran
+`sum` grouped by `company`, and confirmed the rendered bars' positions
+match the results table exactly (Acme 2,200,000 vs. Globex 1,200,000).
+`npm run build` (which runs `tsc -b` then `vite build`) also passes.
+
+Not done: no chart type beyond a bar chart (no trend lines, no
+portfolio allocation/valuation charts), and no per-chart-type dispatch
+(a period-over-period run would arguably read better as a line chart
+than bars) — see `backlog-status.md`'s "Suggested next slice".
+
 ## Not built: AI assistant (FOS-030..034)
 
 Out of scope for this increment by design — it's week 7 of the roadmap.

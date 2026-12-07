@@ -31,7 +31,7 @@ fully met (see `known-limitations.md` for why).
 | FOS-025 | Persist run + lineage | Done | For all four wired metric shapes (aggregate, period, row-ratio) |
 | FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
 | FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
-| FOS-028 | Recharts visualizations | Not started | |
+| FOS-028 | Recharts visualizations | Partial | Bar chart of analysis-run results wired into the dataset panel; no other chart types (trend lines, allocation, etc.) |
 | FOS-030–039 | AI adapter, packaging, CI gates | Partial | AI adapter/consent flow and CI gates deliberately deferred (weeks 7–8 of the roadmap); sidecar-bundling (packaging) is done — see known-limitations.md |
 | FOS-040 | Portfolio/instrument/txn/price/valuation schema | Done | `persistence/schema.py` |
 | FOS-041 | Instrument/txn entry + import mapping | Done | Manual entry via API/UI, plus `POST /portfolios/{pid}/transactions/import` mapping a committed dataset's rows to ledger entries with source linkage |
@@ -55,8 +55,10 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Recharts visualizations (FOS-028) and the AI adapter/consent flow
-   (FOS-030+) — still untouched, deliberately deferred per the roadmap.
-2. The dev-mode hot-reload sidecar-process leak (see known-limitations.md)
+1. The AI adapter/consent flow (FOS-030–034) — still untouched,
+   deliberately deferred per the roadmap.
+2. More Recharts visualizations (FOS-028) beyond the one analysis-run bar
+   chart — e.g. a portfolio valuation trend line or allocation view.
+3. The dev-mode hot-reload sidecar-process leak (see known-limitations.md)
    — low-priority cleanup; doesn't affect `tauri build` or normal usage,
    only iterative `tauri dev` editing sessions.
