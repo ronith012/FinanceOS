@@ -27,7 +27,7 @@ fully met (see `known-limitations.md` for why).
 | FOS-021 | Unit/currency compatibility | Partial | Currency isolation enforced; unit dimension is exact-label match only |
 | FOS-022 | Date/period parser + TZ policy | Done | `domain/dates.py`, unit-tested |
 | FOS-023 | Metric registry: count/sum/mean/min/max | Done | `domain/metrics.py`, wired to `/analysis-runs` |
-| FOS-024 | change/percent/margin/ratio | Done | Wired to `/analysis-runs` via `period_field_id` / `numerator_field_id` / `denominator_field_id`; see known-limitations.md for the remaining multi-dataset/`period_order` gap |
+| FOS-024 | change/percent/margin/ratio | Done | Wired to `/analysis-runs` via `period_field_id` / `numerator_field_id` / `denominator_field_id`; `scale_power10` is now applied before arithmetic (see known-limitations.md); remaining gap is multi-dataset/`period_order` |
 | FOS-025 | Persist run + lineage | Done | For all four wired metric shapes (aggregate, period, row-ratio) |
 | FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
 | FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
@@ -48,18 +48,15 @@ metrics with lineage → a from-scratch portfolio ledger (weighted-average
 cost basis, per-currency cash, oversell rejection) → as-of valuation with
 explicit missing/stale/mismatched-price states → all exercised through a
 real FastAPI service with ephemeral-token auth, backed by SQLite via
-Alembic-versioned migrations, and driven end-to-end through a web UI. 59
+Alembic-versioned migrations, and driven end-to-end through a web UI. 71
 automated tests pass (`pytest`), including an integration test that
 reproduces the documented known-answer portfolio fixture through the full
 HTTP API.
 
 ## Suggested next slice
 
-1. Apply `scale_power10` before arithmetic across all metric shapes (see
-   known-limitations.md) — a correctness gap predating this increment,
-   noticed while wiring FOS-024.
-2. Recharts visualizations (FOS-028) and the AI adapter/consent flow
+1. Recharts visualizations (FOS-028) and the AI adapter/consent flow
    (FOS-030+) — still untouched, deliberately deferred per the roadmap.
-3. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
+2. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
    distribution instead of relying on a pre-existing `.venv` on the dev
    machine (see known-limitations.md).
