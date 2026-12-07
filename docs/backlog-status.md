@@ -24,7 +24,7 @@ fully met (see `known-limitations.md` for why).
 | FOS-018 | Dataset browser | Partial | List/browse/provenance done; no column filters or custom sort |
 | FOS-019 | Provenance panel | Done | `GET /records/{rid}/provenance` + UI trace button |
 | FOS-020 | Decimal parser/serializer | Done | `domain/decimal_rules.py`, unit-tested |
-| FOS-021 | Unit/currency compatibility | Partial | Currency isolation enforced; unit dimension is exact-label match only |
+| FOS-021 | Unit/currency compatibility | Partial | Currency isolation enforced; `scale_power10` now normalizes exactly before arithmetic (see known-limitations.md); unit dimension is still exact-label match only |
 | FOS-022 | Date/period parser + TZ policy | Done | `domain/dates.py`, unit-tested |
 | FOS-023 | Metric registry: count/sum/mean/min/max | Done | `domain/metrics.py`, wired to `/analysis-runs` |
 | FOS-024 | change/percent/margin/ratio | Done | Wired to `/analysis-runs` via `period_field_id` / `numerator_field_id` / `denominator_field_id`; `scale_power10` is now applied before arithmetic (see known-limitations.md); remaining gap is multi-dataset/`period_order` |
