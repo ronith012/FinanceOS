@@ -55,8 +55,9 @@ HTTP API.
 
 ## Suggested next slice
 
-1. Recharts visualizations (FOS-028) and the AI adapter/consent flow
-   (FOS-030+) — still untouched, deliberately deferred per the roadmap.
-2. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
+1. Bundle the FastAPI sidecar as a real Tauri "sidecar" binary for
    distribution instead of relying on a pre-existing `.venv` on the dev
-   machine (see known-limitations.md).
+   machine (see known-limitations.md) — blocks shipping a real build, so
+   it now ranks above new feature work.
+2. Recharts visualizations (FOS-028) and the AI adapter/consent flow
+   (FOS-030+) — still untouched, deliberately deferred per the roadmap.
