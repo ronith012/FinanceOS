@@ -1,58 +1,77 @@
 # FinanceOS
 
-An open-source, local-first financial information, portfolio-tracking, and
-research terminal. The full product specification lives alongside this
-repository at `~/Desktop/{01-prd,02-architecture,03-data-model,
-04-api-contracts,05-data-rules,06-security-testing,07-backlog-roadmap}.md`
-— those files are the product/technical source of truth; this README only
-orients you inside the code.
+A local-first personal finance and portfolio-tracking desktop app. Import
+transactions and prices from CSV/JSON, track a multi-currency portfolio
+ledger with full provenance, run deterministic financial metrics, view
+Recharts visualizations, and ask an AI assistant questions about your own
+data — all backed by a local FastAPI service and SQLite, no data leaving
+your machine.
 
 See [`docs/backlog-status.md`](docs/backlog-status.md) for exactly which
-backlog items this increment implements, and
+features are done vs. partial, and
 [`docs/known-limitations.md`](docs/known-limitations.md) for the honest
-gaps (most importantly: **no Tauri host is built**, because this
-environment has no Rust/cargo toolchain — the UI runs as a plain web app
-against the FastAPI service in dev mode).
+gaps (the AI assistant currently runs against a deterministic fake
+provider, not a real LLM — see FOS-032).
 
-## Layout
+## Architecture
 
 ```text
-services/api/financeos/   # FastAPI service: domain rules, persistence, API
-services/api/migrations/  # Alembic migrations
-apps/desktop/              # React/TS UI (Vite dev server; Tauri host not built, see src-tauri/README.md)
+apps/desktop/              # React + TypeScript UI, packaged as a Tauri 2 desktop app
+apps/desktop/src-tauri/    # Rust Tauri host — spawns the FastAPI sidecar on launch
+services/api/financeos/    # FastAPI service: domain rules, persistence, API
+services/api/migrations/   # Alembic migrations
 fixtures/synthetic/        # Synthetic, documented known-answer fixtures
-tests/{unit,integration}/  # pytest suite (59 tests)
-docs/                      # backlog-status.md, known-limitations.md
+tests/{unit,integration}/  # pytest suite
+docs/                       # backlog-status.md, known-limitations.md
 ```
 
-## Running the backend
+The Tauri host spawns the FastAPI backend as a child process, reads a
+`{"port":..., "token":...}` handshake off its stdout, and hands that to the
+React frontend — so the UI only ever talks to `127.0.0.1` over that
+ephemeral, randomly-generated token. Nothing is sent to any external server.
+
+## Prerequisites
+
+- Python 3.11+
+- Node.js 18+
+- Rust + Cargo (only needed to run/build the actual Tauri desktop app —
+  skip this if you just want to run the backend + web UI in dev mode)
+- [`uv`](https://docs.astral.sh/uv/) (or substitute plain `venv` + `pip`)
+
+## Quick start (backend + web UI, no Rust required)
 
 ```bash
+# 1. Backend
 cd services/api
 uv venv .venv --python 3.11
 source .venv/bin/activate
 uv pip install -e ".[dev]"
-python -m financeos.main   # prints {"port":...,"token":...}, serves on that port
+python -m financeos.main   # prints {"port": ..., "token": ...} and starts serving
 ```
 
-## Running the tests
-
 ```bash
-source services/api/.venv/bin/activate
-python -m pytest           # from the repo root; see pytest.ini
-```
-
-## Running the UI (dev mode)
-
-```bash
+# 2. Frontend (in a second terminal)
 cd apps/desktop
 npm install
-npm run dev                 # http://localhost:1420
+npm run dev                 # serves at http://localhost:1420
 ```
 
-Start the backend first, note the printed port/token, and enter them in
-the UI's "Local service connection (dev mode)" form — a stand-in for the
-Tauri sidecar handshake that would normally do this automatically.
+Open `http://localhost:1420`, then enter the port/token printed by step 1
+into the UI's "Local service connection (dev mode)" form — this stands in
+for the automatic Tauri sidecar handshake described below.
+
+## Running as a real desktop app (Tauri)
+
+With Rust/Cargo installed, from `apps/desktop`:
+
+```bash
+npm install
+npm run tauri dev
+```
+
+This builds and launches the native Tauri window, which spawns the FastAPI
+sidecar itself (no manual port/token entry needed) and tears it down when
+the window closes.
 
 ## Database migrations
 
@@ -65,3 +84,16 @@ alembic upgrade head
 The FastAPI app also calls `metadata.create_all()` on startup for
 developer convenience; `alembic upgrade head` is the source of truth for
 schema evolution going forward.
+
+## Running the tests
+
+```bash
+source services/api/.venv/bin/activate
+python -m pytest            # from the repo root; see pytest.ini
+```
+
+## Tech stack
+
+- **Backend:** FastAPI, SQLAlchemy 2, Alembic, SQLite, Pydantic, pandas
+- **Frontend:** React 18, TypeScript, Vite, Recharts
+- **Desktop shell:** Tauri 2 (Rust)
