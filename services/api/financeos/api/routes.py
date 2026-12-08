@@ -290,3 +290,78 @@ def create_valuation(pid: str, body: ValuationBody, request: Request, _: None = 
 @router.get("/api/v1/portfolio-valuations/{vid}")
 def get_valuation(vid: str, request: Request, _: None = Depends(verify_token)):
     return request.app.state.portfolio_service.get_valuation(vid)
+
+
+@router.get("/api/v1/ai/providers")
+def list_ai_providers(request: Request, _: None = Depends(verify_token)):
+    return {"items": request.app.state.ai_service.list_providers()}
+
+
+class ContextPreviewBody(BaseModel):
+    workspace_id: str
+    question: str
+    dataset_ids: list[str]
+    provider_id: str
+    model_id: str | None = None
+
+
+@router.post("/api/v1/ai/context-preview")
+def ai_context_preview(body: ContextPreviewBody, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.ai_service.build_context_preview(
+        body.workspace_id, body.question, body.dataset_ids, body.provider_id, body.model_id
+    )
+
+
+class AIConsentBody(BaseModel):
+    workspace_id: str
+    provider_id: str
+    context_hash: str
+    data_scope: dict
+
+
+@router.post("/api/v1/ai/consents", status_code=201)
+def create_ai_consent(body: AIConsentBody, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.ai_service.record_consent(
+        body.workspace_id, body.provider_id, body.context_hash, body.data_scope
+    )
+
+
+class AIAnswerBody(BaseModel):
+    consent_id: str
+    question: str
+    dataset_ids: list[str]
+    provider_id: str
+    model_id: str | None = None
+    save_enabled: bool = False
+    conversation_id: str | None = None
+
+
+@router.post("/api/v1/workspaces/{wid}/ai/answers")
+def ai_ask(wid: str, body: AIAnswerBody, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.ai_service.ask(
+        wid,
+        body.consent_id,
+        body.question,
+        body.dataset_ids,
+        body.provider_id,
+        body.model_id,
+        body.save_enabled,
+        body.conversation_id,
+    )
+
+
+@router.get("/api/v1/workspaces/{wid}/ai/conversations")
+def list_ai_conversations(wid: str, request: Request, _: None = Depends(verify_token)):
+    items = request.app.state.ai_service.list_conversations(wid)
+    return {"items": items, "next_cursor": None}
+
+
+@router.get("/api/v1/ai/conversations/{cid}")
+def get_ai_conversation(cid: str, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.ai_service.get_conversation(cid)
+
+
+@router.delete("/api/v1/ai/conversations/{cid}", status_code=204)
+def delete_ai_conversation(cid: str, request: Request, _: None = Depends(verify_token)):
+    request.app.state.ai_service.clear_conversation(cid)
+    return None

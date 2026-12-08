@@ -6,8 +6,9 @@ import { WorkspacePanel } from "./features/workspace/WorkspacePanel";
 import { ImportPanel } from "./features/import/ImportPanel";
 import { DatasetPanel } from "./features/data/DatasetPanel";
 import { PortfolioPanel } from "./features/portfolio/PortfolioPanel";
+import { AIPanel } from "./features/ai/AIPanel";
 
-type Tab = "import" | "data" | "portfolio";
+type Tab = "import" | "data" | "portfolio" | "ai";
 
 function loadDevConfig(): ApiConfig {
   return {
@@ -55,10 +56,12 @@ export default function App() {
             <button aria-current={tab === "import"} onClick={() => setTab("import")}>Import</button>
             <button aria-current={tab === "data"} onClick={() => setTab("data")}>Data &amp; Analysis</button>
             <button aria-current={tab === "portfolio"} onClick={() => setTab("portfolio")}>Portfolio</button>
+            <button aria-current={tab === "ai"} onClick={() => setTab("ai")}>AI</button>
           </nav>
           {tab === "import" && <ImportPanel config={config} workspaceId={workspaceId} />}
           {tab === "data" && <DatasetPanel config={config} workspaceId={workspaceId} />}
           {tab === "portfolio" && <PortfolioPanel config={config} workspaceId={workspaceId} />}
+          {tab === "ai" && <AIPanel config={config} workspaceId={workspaceId} />}
         </>
       )}
     </div>

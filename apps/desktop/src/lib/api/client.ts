@@ -138,4 +138,46 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ dataset_id: datasetId, field_mapping: fieldMapping, accept_mode: acceptMode }),
     }),
+
+  listAiProviders: (c: ApiConfig) => apiFetch<{ items: any[] }>(c, "/api/v1/ai/providers"),
+  previewAiContext: (c: ApiConfig, workspaceId: string, question: string, datasetIds: string[], providerId: string) =>
+    apiFetch<any>(c, "/api/v1/ai/context-preview", {
+      method: "POST",
+      body: JSON.stringify({ workspace_id: workspaceId, question, dataset_ids: datasetIds, provider_id: providerId }),
+    }),
+  createAiConsent: (c: ApiConfig, workspaceId: string, providerId: string, contextHash: string, dataScope: any) =>
+    apiFetch<any>(c, "/api/v1/ai/consents", {
+      method: "POST",
+      body: JSON.stringify({
+        workspace_id: workspaceId,
+        provider_id: providerId,
+        context_hash: contextHash,
+        data_scope: dataScope,
+      }),
+    }),
+  askAi: (
+    c: ApiConfig,
+    wid: string,
+    params: {
+      consentId: string;
+      question: string;
+      datasetIds: string[];
+      providerId: string;
+      saveEnabled: boolean;
+      conversationId?: string | null;
+    }
+  ) =>
+    apiFetch<any>(c, `/api/v1/workspaces/${wid}/ai/answers`, {
+      method: "POST",
+      body: JSON.stringify({
+        consent_id: params.consentId,
+        question: params.question,
+        dataset_ids: params.datasetIds,
+        provider_id: params.providerId,
+        save_enabled: params.saveEnabled,
+        conversation_id: params.conversationId ?? null,
+      }),
+    }),
+  clearAiConversation: (c: ApiConfig, conversationId: string) =>
+    apiFetch<void>(c, `/api/v1/ai/conversations/${conversationId}`, { method: "DELETE" }),
 };

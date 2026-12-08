@@ -53,3 +53,18 @@ class RowLimitExceededError(AppError):
 class UnsupportedFormatError(AppError):
     def __init__(self, message: str, details: dict[str, Any] | None = None):
         super().__init__("UNSUPPORTED_FORMAT", message, details, status_code=422)
+
+
+class ConsentRequiredError(AppError):
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
+        super().__init__("CONSENT_REQUIRED", message, details, status_code=403)
+
+
+class ProviderUnavailableError(AppError):
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
+        super().__init__("PROVIDER_UNAVAILABLE", message, details, status_code=503)
+
+
+class AICitationInvalidError(AppError):
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
+        super().__init__("AI_CITATION_INVALID", message, details, status_code=422)

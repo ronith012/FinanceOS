@@ -6,6 +6,62 @@ driving the golden workflow). It deliberately does **not** implement the
 full MVP in `../01-prd.md` (none of the eight weeks could fit in one
 increment). What's here, what's stubbed, and why:
 
+## AI adapter/consent/answer flow is implemented, minus a real provider (FOS-030..034)
+
+`services/api/financeos/domain/ai_provider.py` defines the `AIProvider`
+protocol (`complete(request, cancel_event) -> AIProviderResponse`, with
+timeout/cancel/error raised as typed `ProviderError` subclasses and
+prompt/completion token counts always returned) plus a deterministic
+`FakeProvider` - no network call is made anywhere in this slice.
+`domain/ai_context.py`'s `ContextBuilder` reads only accepted,
+`status='valid'` normalized values, builds one citation per value (capped
+at 25 records/dataset and a 32k-token budget per `04-api-contracts.md`
+#7), and hashes `{provider_id, model_id, question, dataset_ids,
+context_text}` into the `context_hash` that binds a consent - any change
+to any of those recomputes to a different hash. `domain/ai_citation_validator.py`
+strips any citation id a provider response didn't actually receive in its
+context (fabricated or out-of-scope) and marks a claim with zero
+remaining citations `unsupported` rather than showing it as verified.
+`services/ai_service.py` orchestrates: `build_context_preview` (no
+provider call, no DB write - "default sends nothing" is literal), then an
+explicit `POST /api/v1/ai/consents`, then `ask()`, which **recomputes**
+the context from the current question/scope/provider and compares the
+hash against the stored consent rather than trusting anything the caller
+sent - a changed question/scope/provider is rejected as `CONSENT_REQUIRED`
+automatically, with no separate "did it change" check needed. History
+(`ai_conversation`/`ai_message`/`ai_citation`) is written only when the
+caller opts in with `save_enabled`, and AI output is never written to
+`normalized_value`/`derived_value`. `apps/desktop/src/features/ai/AIPanel.tsx`
+shows the exact provider, context hash, estimated tokens, and the full
+redacted context text before the one "I consent" action that also sends
+the request, and a "Clear history" control that calls
+`DELETE /api/v1/ai/conversations/{cid}`.
+
+Verified via 19 new automated tests (provider contract without network,
+context-hash determinism/invalidation, citation stripping, and a full
+API-level consent→ask→citation→re-consent-required→clear-history journey
+with `FakeProvider`, including its `__ERROR__` trigger) plus a live run:
+dev server + real FastAPI backend, a seeded synthetic dataset, previewing
+context (16 citations, exact hash shown), granting consent, getting a
+cited "answered" response, and clearing history, all through the actual
+browser UI.
+
+**Not done - FOS-032 is deliberately out of scope for this slice:**
+- **No real network provider adapter.** Only `FakeProvider` exists.
+  Implementing a real provider (e.g. an HTTPS call to an LLM API) is
+  explicitly deferred because the project's own testing rule
+  (`06-security-testing.md`: "Provider tests use deterministic fakes;
+  optional manual integration test requires explicit local operator
+  setup") and the "synthetic data only, no real credentials" constraint
+  for this increment rule out exercising one meaningfully here.
+- **No OS keychain/Credential Manager/Secret Service integration**, since
+  there is no real provider credential to store. `list_providers()`
+  returns only the fake provider's id/model - no secret fields exist to
+  leak in the first place.
+- **Citation excerpts are plain field=value strings**, not natural-language
+  grounded summaries a real LLM would produce - acceptable for a
+  deterministic fake, not representative of real provider output quality.
+
 ## The Tauri shell is now real (FOS-003/004)
 
 `apps/desktop/src-tauri/` is a working Tauri 2 project (Rust toolchain

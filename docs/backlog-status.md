@@ -32,7 +32,7 @@ fully met (see `known-limitations.md` for why).
 | FOS-026 | Lineage resolver + export manifest | Partial | Lineage edges stored; no CSV/JSON export endpoint yet |
 | FOS-027 | Analysis builder UI | Partial | Minimal metric-runner UI; no pre-run compatibility warning |
 | FOS-028 | Recharts visualizations | Partial | Bar chart of analysis-run results wired into the dataset panel; no other chart types (trend lines, allocation, etc.) |
-| FOS-030–039 | AI adapter, packaging, CI gates | Partial | AI adapter/consent flow and CI gates deliberately deferred (weeks 7–8 of the roadmap); sidecar-bundling (packaging) is done — see known-limitations.md |
+| FOS-030–039 | AI adapter, packaging, CI gates | Partial | Provider protocol + fake provider, context/consent/citation flow, and assistant UI are done (FOS-030/031/033/034); real provider adapter + OS keychain integration (FOS-032) and CI gates deliberately deferred — see known-limitations.md |
 | FOS-040 | Portfolio/instrument/txn/price/valuation schema | Done | `persistence/schema.py` |
 | FOS-041 | Instrument/txn entry + import mapping | Done | Manual entry via API/UI, plus `POST /portfolios/{pid}/transactions/import` mapping a committed dataset's rows to ledger entries with source linkage |
 | FOS-042 | Pure portfolio ledger | Done | `domain/ledger.py`, known-answer tested |
@@ -55,8 +55,10 @@ HTTP API.
 
 ## Suggested next slice
 
-1. The AI adapter/consent flow (FOS-030–034) — still untouched,
-   deliberately deferred per the roadmap.
+1. A real AI provider adapter + OS keychain credential integration
+   (FOS-032) — the only deliberately deferred part of the AI slice; the
+   protocol, context/consent/citation flow, and UI (FOS-030/031/033/034)
+   are done against a deterministic fake provider.
 2. More Recharts visualizations (FOS-028) beyond the one analysis-run bar
    chart — e.g. a portfolio valuation trend line or allocation view.
 3. The dev-mode hot-reload sidecar-process leak (see known-limitations.md)

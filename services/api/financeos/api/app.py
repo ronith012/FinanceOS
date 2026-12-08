@@ -14,6 +14,7 @@ from ..config import Settings, load_settings
 from ..errors import AppError
 from ..persistence.archive import SourceArchive
 from ..persistence.db import create_db_engine, init_schema
+from ..services.ai_service import AIService
 from ..services.analysis_service import AnalysisService
 from ..services.dataset_service import DatasetService
 from ..services.import_service import ImportService
@@ -48,6 +49,7 @@ def create_app(
     app.state.dataset_service = DatasetService(engine)
     app.state.analysis_service = AnalysisService(engine)
     app.state.portfolio_service = PortfolioService(engine)
+    app.state.ai_service = AIService(engine)
 
     app.include_router(router)
 
