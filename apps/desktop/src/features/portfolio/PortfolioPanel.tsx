@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiConfig, ApiError } from "../../lib/api/client";
+import { ValuationTrendChart } from "./ValuationTrendChart";
+import { AllocationChart } from "./AllocationChart";
 
 export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; workspaceId: string }) {
   const [portfolios, setPortfolios] = useState<any[]>([]);
@@ -9,6 +11,7 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
   const [positions, setPositions] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [valuation, setValuation] = useState<any | null>(null);
+  const [valuationRuns, setValuationRuns] = useState<any[]>([]);
 
   const [txnType, setTxnType] = useState("deposit");
   const [occurredAt, setOccurredAt] = useState("2024-01-01T00:00:00Z");
@@ -112,9 +115,15 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
     try {
       setPositions(await api.getPositions(config, pid));
       setValuation(null);
+      await loadValuationRuns(pid);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
     }
+  }
+
+  async function loadValuationRuns(pid: string) {
+    const r = await api.listValuations(config, pid).catch(() => ({ items: [] }));
+    setValuationRuns(r.items);
   }
 
   async function addTransaction() {
@@ -157,6 +166,7 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
       });
       const v = await api.createValuation(config, selected, asOf);
       setValuation(await api.getValuation(config, v.valuation_run_id));
+      await loadValuationRuns(selected);
     } catch (e) {
       setError(e instanceof ApiError ? `${e.code}: ${e.message}` : String(e));
     }
@@ -293,6 +303,13 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
               </table>
               <p>Cash: {Object.entries(positions.cash).map(([c, v]) => `${v} ${c}`).join(", ")}</p>
 
+              {valuationRuns.length > 0 && (
+                <>
+                  <h3>Valuation trend</h3>
+                  <ValuationTrendChart runs={valuationRuns} />
+                </>
+              )}
+
               {positions.positions.length > 0 && (
                 <>
                   <h3>Value as of</h3>
@@ -303,19 +320,29 @@ export function PortfolioPanel({ config, workspaceId }: { config: ApiConfig; wor
               )}
 
               {valuation && (
-                <table>
-                  <thead><tr><th>instrument</th><th>status</th><th>market value</th><th>unrealized P&L</th></tr></thead>
-                  <tbody>
-                    {valuation.items.map((i: any) => (
-                      <tr key={i.id}>
-                        <td>{i.instrument_id}</td>
-                        <td>{i.status}</td>
-                        <td>{i.market_value ?? "–"}</td>
-                        <td>{i.unrealized_pnl ?? "–"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <>
+                  <table>
+                    <thead><tr><th>instrument</th><th>status</th><th>market value</th><th>unrealized P&L</th></tr></thead>
+                    <tbody>
+                      {valuation.items.map((i: any) => (
+                        <tr key={i.id}>
+                          <td>{i.instrument_id}</td>
+                          <td>{i.status}</td>
+                          <td>{i.market_value ?? "–"}</td>
+                          <td>{i.unrealized_pnl ?? "–"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <h3>Allocation</h3>
+                  <AllocationChart
+                    items={valuation.items}
+                    symbolsByInstrumentId={Object.fromEntries(
+                      positions.positions.map((p: any) => [p.instrument_id, p.symbol])
+                    )}
+                    cash={positions.cash}
+                  />
+                </>
               )}
             </>
           )}

@@ -616,6 +616,47 @@ class PortfolioService:
                 )
         return {"valuation_run_id": run_id, "status": status, "as_of": as_of}
 
+    def list_valuations(self, portfolio_id: str) -> dict:
+        self.get_portfolio(portfolio_id)
+        with self.engine.connect() as conn:
+            runs = conn.execute(
+                select(portfolio_valuation_run)
+                .where(portfolio_valuation_run.c.portfolio_id == portfolio_id)
+                .order_by(portfolio_valuation_run.c.as_of)
+            ).mappings().all()
+            run_ids = [r["id"] for r in runs]
+            items = (
+                conn.execute(
+                    select(portfolio_valuation_item).where(
+                        portfolio_valuation_item.c.valuation_run_id.in_(run_ids)
+                    )
+                ).mappings().all()
+                if run_ids
+                else []
+            )
+        items_by_run: dict[str, list] = {}
+        for item in items:
+            items_by_run.setdefault(item["valuation_run_id"], []).append(item)
+
+        runs_out = []
+        for run in runs:
+            totals: dict[str, Decimal] = {}
+            for item in items_by_run.get(run["id"], []):
+                if item["market_value"] is None:
+                    continue
+                totals[item["currency_code"]] = totals.get(
+                    item["currency_code"], Decimal(0)
+                ) + Decimal(item["market_value"])
+            runs_out.append(
+                {
+                    "valuation_run_id": run["id"],
+                    "as_of": run["as_of"],
+                    "status": run["status"],
+                    "totals": {c: canonical_decimal_str(v) for c, v in totals.items()},
+                }
+            )
+        return {"items": runs_out}
+
     def get_valuation(self, valuation_run_id: str) -> dict:
         with self.engine.connect() as conn:
             run = conn.execute(

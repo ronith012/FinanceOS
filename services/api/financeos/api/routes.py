@@ -292,6 +292,11 @@ def get_valuation(vid: str, request: Request, _: None = Depends(verify_token)):
     return request.app.state.portfolio_service.get_valuation(vid)
 
 
+@router.get("/api/v1/portfolios/{pid}/valuations")
+def list_valuations(pid: str, request: Request, _: None = Depends(verify_token)):
+    return request.app.state.portfolio_service.list_valuations(pid)
+
+
 @router.get("/api/v1/ai/providers")
 def list_ai_providers(request: Request, _: None = Depends(verify_token)):
     return {"items": request.app.state.ai_service.list_providers()}

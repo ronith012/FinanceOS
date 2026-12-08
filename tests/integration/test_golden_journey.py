@@ -296,6 +296,21 @@ def test_portfolio_ledger_and_valuation_known_answer(client):
     assert item["unrealized_pnl"] == "2000"
     assert item["status"] == "valued"
 
+    price_resp2 = client.post(
+        f"/api/v1/portfolio-instruments/{instrument_id}/prices",
+        json={"observed_at": "2024-04-30T00:00:00Z", "price": "80", "currency_code": "USD"},
+    )
+    assert price_resp2.status_code == 201
+    valuation2 = client.post(f"/api/v1/portfolios/{pid}/valuations", json={"as_of": "2024-04-30T00:00:00Z"})
+    assert valuation2.status_code == 201
+
+    runs = client.get(f"/api/v1/portfolios/{pid}/valuations")
+    assert runs.status_code == 200
+    run_list = runs.json()["items"]
+    assert [r["as_of"] for r in run_list] == ["2024-03-31T00:00:00Z", "2024-04-30T00:00:00Z"]
+    assert run_list[0]["totals"] == {"USD": "7500"}
+    assert run_list[1]["totals"] == {"USD": "8000"}
+
 
 def _commit_dataset(client, wid, filename, fields):
     csv_bytes = (FIXTURES / filename).read_bytes()

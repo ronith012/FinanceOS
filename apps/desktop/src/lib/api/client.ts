@@ -116,6 +116,7 @@ export const api = {
   createValuation: (c: ApiConfig, pid: string, asOf: string) =>
     apiFetch<any>(c, `/api/v1/portfolios/${pid}/valuations`, { method: "POST", body: JSON.stringify({ as_of: asOf }) }),
   getValuation: (c: ApiConfig, vid: string) => apiFetch<any>(c, `/api/v1/portfolio-valuations/${vid}`),
+  listValuations: (c: ApiConfig, pid: string) => apiFetch<{ items: any[] }>(c, `/api/v1/portfolios/${pid}/valuations`),
   importTransactions: (
     c: ApiConfig,
     pid: string,
