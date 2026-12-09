@@ -1,0 +1,6 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": {
+    "beforeBuildCommand": "..\\..\\services\\api\\.venv\\Scripts\\python.exe ..\\..\\services\\api\\build_sidecar.py && npm run build"
+  }
+}

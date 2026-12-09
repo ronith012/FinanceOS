@@ -7,7 +7,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "../../services/api/build_sidecar.sh && npm run build"
+    "beforeBuildCommand": "../../services/api/.venv/bin/python ../../services/api/build_sidecar.py && npm run build"
   },
   "app": {
     "windows": [

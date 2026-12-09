@@ -97,15 +97,25 @@ One thing not solved here, left as a known gap:
 ## Fixed: the sidecar is now bundled as a real Tauri binary (packaging)
 
 A release build no longer assumes a `.venv` exists on the machine.
-`services/api/build_sidecar.sh` freezes `services/api/sidecar_entry.py`
+`services/api/build_sidecar.py` freezes `services/api/sidecar_entry.py`
 (a thin wrapper around `financeos.main.main()`) into a standalone,
 dependency-free binary with PyInstaller (`--onefile`), named
-`financeos-sidecar-<rust-target-triple>` per Tauri's `externalBin`
+`financeos-sidecar-<rust-target-triple>[.exe]` per Tauri's `externalBin`
 convention, and drops it into `apps/desktop/src-tauri/binaries/`. It's
 wired into `tauri.conf.json`'s `bundle.externalBin` and
 `beforeBuildCommand` (so `npm run tauri build` runs it automatically),
 and the `shell:allow-execute` capability in `capabilities/default.json`
 scopes execution to that one sidecar.
+
+The build script is a single cross-platform Python script (not a shell
+script) because Windows's default shell can't execute a `.sh` file
+directly; it resolves the venv's own `pyinstaller`/`python` under
+`Scripts/` vs. `bin/` and adds the `.exe` suffix based on
+`platform.system()`. `tauri.windows.conf.json` overrides
+`beforeBuildCommand` with Windows-style backslash paths (Tauri merges
+platform-specific config files over the base `tauri.conf.json`); a thin
+`build_sidecar.sh` wrapper is kept for Unix muscle-memory
+(`./build_sidecar.sh`) but just calls the `.py` script.
 
 `lib.rs` now branches on `cfg!(debug_assertions)`:
 - **Dev builds** (`tauri dev`) still spawn
@@ -133,9 +143,8 @@ Two scoped simplifications, not general solutions:
 - Only the current machine's host target triple
   (`aarch64-apple-darwin` here) is built and bundled; cross-compiling
   the sidecar for other platforms/architectures isn't set up.
-- `build_sidecar.sh` isn't run in CI (there is none yet — FOS-001), so a
-  stale `binaries/` directory from a previous build could silently ship
-  in a release if the script isn't re-run before `tauri build`.
+- Only macOS and Windows are built and smoke-tested in CI (FOS-001); the
+  sidecar/Tauri packaging pipeline hasn't been exercised on Linux.
 
 ## Fixed: analysis-run results now render as a chart (FOS-028)
 
