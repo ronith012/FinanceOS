@@ -53,7 +53,9 @@ def main() -> None:
     exe_suffix = ".exe" if IS_WINDOWS else ""
     src = API_DIR / "dist" / f"financeos-sidecar{exe_suffix}"
     dest = BINARIES_DIR / f"financeos-sidecar-{triple}{exe_suffix}"
-    shutil.copyfile(src, dest)
+    # copyfile() only copies bytes, not permissions -- on a fresh checkout
+    # with no pre-existing dest, that drops PyInstaller's executable bit.
+    shutil.copy(src, dest)
     print(f"built {dest}")
 
 
