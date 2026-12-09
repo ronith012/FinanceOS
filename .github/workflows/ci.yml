@@ -48,7 +48,7 @@ jobs:
 
   macos-build:
     name: macOS build + smoke test (Tauri)
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v7
 
