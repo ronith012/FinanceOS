@@ -282,6 +282,11 @@ jobs:
             Write-Error "python is still resolvable on PATH; smoke test would not be conclusive"
             exit 1
           }
+          # GitHub's pwsh step wrapper exits with the last *native* command's
+          # $LASTEXITCODE if the script doesn't call exit itself -- "where"
+          # not finding python (our success case) leaves that at 1, which
+          # would fail this whole step even though every check below passes.
+          $LASTEXITCODE = 0
 
           $sidecar = "${{ steps.installed.outputs.sidecar_path }}"
           $outFile = Join-Path $env:RUNNER_TEMP "sidecar.out"
