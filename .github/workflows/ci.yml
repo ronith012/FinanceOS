@@ -270,6 +270,13 @@ jobs:
         # at runtime, then drives a real import end-to-end against it.
         run: |
           $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "(?i)python" }) -join ";"
+          # Windows's own "App execution alias" stub at
+          # ...\Microsoft\WindowsApps\python.exe lives outside any
+          # python-named directory, so it survives the filter above even
+          # though it isn't a real interpreter (it's a Store-install
+          # placeholder) -- strip it explicitly or the resolvability check
+          # below gives a false positive.
+          $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "(?i)WindowsApps" }) -join ";"
           cmd /c "where python" | Out-Null
           if ($LASTEXITCODE -eq 0) {
             Write-Error "python is still resolvable on PATH; smoke test would not be conclusive"
