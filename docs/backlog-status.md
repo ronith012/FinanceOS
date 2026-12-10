@@ -79,7 +79,7 @@ concurrent request burst, in-memory staged-import loss on a simulated
 process restart, and lock release under combined load + failure (no
 cascading effect across portfolios). One scenario (network faults between
 services) has no equivalent in this architecture and was left untested
-rather than faked.
+rather than faked — see `known-limitations.md` for why.
 
 ## Suggested next slice
 
