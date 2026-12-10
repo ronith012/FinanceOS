@@ -54,10 +54,12 @@ jobs:
             echo "::error::No .app bundle found in downloaded macOS artifact" >&2
             exit 1
           fi
-          macos_zip="release/FinanceOS-${version}-macos-arm64.zip"
-          # ditto preserves the .app's code-signing-relevant structure
-          # (symlinks, resource forks) better than a plain zip of the tree.
-          ditto -c -k --sequesterRsrc --keepParent "$app_path" "$macos_zip"
+          macos_zip="$PWD/release/FinanceOS-${version}-macos-arm64.zip"
+          # This job runs on ubuntu-latest (no ditto available), so a plain
+          # zip -ry from inside the artifact dir is used instead -- it still
+          # preserves symlinks (-y), which is all that matters for an
+          # already-unsigned .app re-zipped for distribution.
+          (cd dist/macos && zip -ry "$macos_zip" "$(basename "$app_path")")
 
           installer_path="$(find dist/windows -maxdepth 1 -name '*.exe' | head -n1)"
           if [ -z "$installer_path" ]; then
