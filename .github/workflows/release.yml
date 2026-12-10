@@ -1,0 +1,132 @@
+name: Release
+
+# Builds and publishes a versioned preview release whenever a tag matching
+# v*.*.* is pushed. Reuses the same build + smoke-test jobs CI runs on every
+# push, so a release can only be cut from a build that already proved it
+# installs and imports real data on both platforms.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  macos-build:
+    name: macOS build + smoke test (Tauri)
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      artifact_name: financeos-macos-app-${{ github.ref_name }}
+
+  windows-build:
+    name: Windows build + smoke test (Tauri)
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      artifact_name: financeos-windows-installer-${{ github.ref_name }}
+
+  publish:
+    name: Publish GitHub Release
+    needs: [macos-build, windows-build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS .app bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.macos-build.outputs.artifact_name }}
+          path: dist/macos
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.windows-build.outputs.artifact_name }}
+          path: dist/windows
+
+      - name: Package release assets
+        id: assets
+        run: |
+          set -euo pipefail
+          version="${{ github.ref_name }}"
+          mkdir -p release
+
+          app_path="$(find dist/macos -maxdepth 1 -name '*.app' | head -n1)"
+          if [ -z "$app_path" ]; then
+            echo "::error::No .app bundle found in downloaded macOS artifact" >&2
+            exit 1
+          fi
+          macos_zip="release/FinanceOS-${version}-macos-arm64.zip"
+          # ditto preserves the .app's code-signing-relevant structure
+          # (symlinks, resource forks) better than a plain zip of the tree.
+          ditto -c -k --sequesterRsrc --keepParent "$app_path" "$macos_zip"
+
+          installer_path="$(find dist/windows -maxdepth 1 -name '*.exe' | head -n1)"
+          if [ -z "$installer_path" ]; then
+            echo "::error::No installer .exe found in downloaded Windows artifact" >&2
+            exit 1
+          fi
+          windows_exe="release/FinanceOS-${version}-windows-x64-setup.exe"
+          cp "$installer_path" "$windows_exe"
+
+          (cd release && sha256sum -- *.zip *.exe > checksums.txt)
+          cat release/checksums.txt
+
+      - name: Build release notes
+        id: notes
+        run: |
+          cat > release-notes.md <<'HEADER'
+          ## FinanceOS ${{ github.ref_name }}
+
+          Preview build — automated, unsigned packaging. Both installers were
+          built and smoke-tested in this same CI run on their respective
+          platforms (install → launch the packaged sidecar with no system
+          Python on PATH → import a synthetic CSV → verify the committed
+          row count), so each has been proven to install and run before
+          being attached here.
+
+          ### Downloads
+
+          | Platform | File |
+          |---|---|
+          | macOS (Apple Silicon) | `FinanceOS-${{ github.ref_name }}-macos-arm64.zip` |
+          | Windows (x64) | `FinanceOS-${{ github.ref_name }}-windows-x64-setup.exe` |
+
+          Verify your download against `checksums.txt` (SHA-256):
+          ```
+          shasum -a 256 -c checksums.txt   # macOS/Linux
+          certutil -hashfile <file> SHA256 # Windows
+          ```
+
+          HEADER
+          cat >> release-notes.md <<'SIGNING'
+          ### Signing status
+
+          These builds are **unsigned** — we don't yet have an Apple
+          Developer or Windows code-signing certificate, so your OS will
+          flag the installer as coming from an unidentified source. This is
+          expected, not a sign of tampering (check it against
+          `checksums.txt` if you want to be sure).
+
+          - **macOS**: Gatekeeper will say the app "is damaged and can't be
+            opened" or block it as from an unidentified developer. Right-click
+            (or Control-click) the app and choose **Open**, then confirm in
+            the dialog that appears — this bypasses Gatekeeper for that app
+            only.
+          - **Windows**: SmartScreen will show "Windows protected your PC."
+            Click **More info**, then **Run anyway**.
+
+          Only do this if you trust the source. See
+          `docs/known-limitations.md` for more on the current packaging setup.
+          SIGNING
+          cat release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: FinanceOS ${{ github.ref_name }}
+          body_path: release-notes.md
+          prerelease: true
+          files: |
+            release/*.zip
+            release/*.exe
+            release/checksums.txt
