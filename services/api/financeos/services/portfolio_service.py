@@ -2,6 +2,7 @@
 05-data-rules.md #7, 04-api-contracts.md #3)."""
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 from decimal import Decimal
 
@@ -33,6 +34,24 @@ VALUATION_VERSION = "valuation-v1"
 class PortfolioService:
     def __init__(self, engine: Engine):
         self.engine = engine
+        # Ledger writes validate a candidate transaction against a read of
+        # the existing ledger, then persist it in a *separate* engine.begin()
+        # block -- there is no DB-level lock spanning that read-validate-write
+        # window, so concurrent writers to the same portfolio could each
+        # validate against a stale pre-write snapshot and both pass an
+        # oversell check that should only let one of them through. A
+        # per-portfolio lock serializes that whole window; different
+        # portfolios still write fully in parallel.
+        self._portfolio_locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+
+    def _get_portfolio_lock(self, portfolio_id: str) -> threading.Lock:
+        with self._locks_guard:
+            lock = self._portfolio_locks.get(portfolio_id)
+            if lock is None:
+                lock = threading.Lock()
+                self._portfolio_locks[portfolio_id] = lock
+            return lock
 
     def create_portfolio(self, workspace_id: str, name: str, base_currency: str) -> dict:
         if len(base_currency) != 3:
@@ -123,47 +142,51 @@ class PortfolioService:
             raise ValidationErrorApp(f"unknown transaction_type '{txn_type}'")
 
         # Validate against the full existing ledger before persisting, so an
-        # oversell is rejected before any row is written.
-        existing = self.list_transactions(portfolio_id)
-        candidate = LedgerTransaction(
-            transaction_id="pending",
-            transaction_type=txn_type,
-            occurred_at=payload["occurred_at"],
-            currency_code=currency_code,
-            instrument_id=instrument_id,
-            quantity=quantity,
-            unit_price=unit_price,
-            cash_amount=cash_amount,
-            fee_amount=fee_amount,
-        )
-        ordered = _to_ledger_transactions(existing) + [candidate]
-        ordered.sort(key=lambda t: (t.occurred_at, t.transaction_id == "pending"))
-        try:
-            replay(ordered)
-        except LedgerError as exc:
-            raise ConflictError(str(exc), {"code": exc.code}) from exc
+        # oversell is rejected before any row is written. The read, the
+        # in-memory replay, and the write below must happen as one atomic
+        # step per portfolio -- otherwise two concurrent sells could each
+        # read the same pre-sell state, each pass replay(), and both insert.
+        with self._get_portfolio_lock(portfolio_id):
+            existing = self.list_transactions(portfolio_id)
+            candidate = LedgerTransaction(
+                transaction_id="pending",
+                transaction_type=txn_type,
+                occurred_at=payload["occurred_at"],
+                currency_code=currency_code,
+                instrument_id=instrument_id,
+                quantity=quantity,
+                unit_price=unit_price,
+                cash_amount=cash_amount,
+                fee_amount=fee_amount,
+            )
+            ordered = _to_ledger_transactions(existing) + [candidate]
+            ordered.sort(key=lambda t: (t.occurred_at, t.transaction_id == "pending"))
+            try:
+                replay(ordered)
+            except LedgerError as exc:
+                raise ConflictError(str(exc), {"code": exc.code}) from exc
 
-        txn_id = new_id()
-        row = {
-            "id": txn_id,
-            "portfolio_id": portfolio_id,
-            "instrument_id": instrument_id,
-            "source_file_id": None,
-            "source_record_id": payload.get("source_record_id"),
-            "transaction_type": txn_type,
-            "occurred_at": payload["occurred_at"],
-            "quantity": canonical_decimal_str(quantity) if quantity is not None else None,
-            "unit_price": canonical_decimal_str(unit_price) if unit_price is not None else None,
-            "cash_amount": canonical_decimal_str(cash_amount) if cash_amount is not None else None,
-            "fee_amount": canonical_decimal_str(fee_amount),
-            "currency_code": currency_code,
-            "external_reference": payload.get("external_reference"),
-            "notes": payload.get("notes"),
-            "created_at": utc_now_iso(),
-        }
-        with self.engine.begin() as conn:
-            conn.execute(portfolio_transaction.insert().values(**row))
-        return row
+            txn_id = new_id()
+            row = {
+                "id": txn_id,
+                "portfolio_id": portfolio_id,
+                "instrument_id": instrument_id,
+                "source_file_id": None,
+                "source_record_id": payload.get("source_record_id"),
+                "transaction_type": txn_type,
+                "occurred_at": payload["occurred_at"],
+                "quantity": canonical_decimal_str(quantity) if quantity is not None else None,
+                "unit_price": canonical_decimal_str(unit_price) if unit_price is not None else None,
+                "cash_amount": canonical_decimal_str(cash_amount) if cash_amount is not None else None,
+                "fee_amount": canonical_decimal_str(fee_amount),
+                "currency_code": currency_code,
+                "external_reference": payload.get("external_reference"),
+                "notes": payload.get("notes"),
+                "created_at": utc_now_iso(),
+            }
+            with self.engine.begin() as conn:
+                conn.execute(portfolio_transaction.insert().values(**row))
+            return row
 
     def list_transactions(self, portfolio_id: str) -> list[dict]:
         with self.engine.connect() as conn:
@@ -380,55 +403,67 @@ class PortfolioService:
                 {"invalid": len(issues)},
             )
 
-        existing_ledger_txns = _to_ledger_transactions(self.list_transactions(portfolio_id))
-        accepted: list[tuple[LedgerTransaction, dict]] = []
-        for candidate, payload in candidates:
-            trial = sorted(
-                existing_ledger_txns + [c for c, _ in accepted] + [candidate],
-                key=lambda t: (t.occurred_at, t.transaction_id),
-            )
-            try:
-                replay(trial)
-            except LedgerError as exc:
-                if accept_mode == "all_or_nothing":
-                    raise ConflictError(str(exc), {"code": exc.code}) from exc
-                issues.append(
-                    {
-                        "source_record_id": payload["source_record_id"],
-                        "source_record_locator": next(
-                            r["source_record_locator"] for r in rows if r["record_id"] == payload["source_record_id"]
-                        ),
-                        "code": exc.code,
-                        "message": str(exc),
-                    }
+        # Same read-validate-write atomicity requirement as add_transaction:
+        # a concurrent add_transaction or import_transactions call on this
+        # portfolio must not interleave with this one.
+        with self._get_portfolio_lock(portfolio_id):
+            existing_ledger_txns = _to_ledger_transactions(self.list_transactions(portfolio_id))
+            accepted: list[tuple[LedgerTransaction, dict]] = []
+            for candidate, payload in candidates:
+                trial = sorted(
+                    existing_ledger_txns + [c for c, _ in accepted] + [candidate],
+                    key=lambda t: (t.occurred_at, t.transaction_id),
                 )
-                continue
-            accepted.append((candidate, payload))
+                try:
+                    replay(trial)
+                except LedgerError as exc:
+                    if accept_mode == "all_or_nothing":
+                        raise ConflictError(str(exc), {"code": exc.code}) from exc
+                    issues.append(
+                        {
+                            "source_record_id": payload["source_record_id"],
+                            "source_record_locator": next(
+                                r["source_record_locator"]
+                                for r in rows
+                                if r["record_id"] == payload["source_record_id"]
+                            ),
+                            "code": exc.code,
+                            "message": str(exc),
+                        }
+                    )
+                    continue
+                accepted.append((candidate, payload))
 
-        now = utc_now_iso()
-        imported_rows = []
-        with self.engine.begin() as conn:
-            for candidate, payload in accepted:
-                txn_id = new_id()
-                row_values = {
-                    "id": txn_id,
-                    "portfolio_id": portfolio_id,
-                    "instrument_id": candidate.instrument_id,
-                    "source_file_id": None,
-                    "source_record_id": payload["source_record_id"],
-                    "transaction_type": candidate.transaction_type,
-                    "occurred_at": candidate.occurred_at,
-                    "quantity": canonical_decimal_str(candidate.quantity) if candidate.quantity is not None else None,
-                    "unit_price": canonical_decimal_str(candidate.unit_price) if candidate.unit_price is not None else None,
-                    "cash_amount": canonical_decimal_str(candidate.cash_amount) if candidate.cash_amount is not None else None,
-                    "fee_amount": canonical_decimal_str(candidate.fee_amount),
-                    "currency_code": candidate.currency_code,
-                    "external_reference": None,
-                    "notes": None,
-                    "created_at": now,
-                }
-                conn.execute(portfolio_transaction.insert().values(**row_values))
-                imported_rows.append(row_values)
+            now = utc_now_iso()
+            imported_rows = []
+            with self.engine.begin() as conn:
+                for candidate, payload in accepted:
+                    txn_id = new_id()
+                    row_values = {
+                        "id": txn_id,
+                        "portfolio_id": portfolio_id,
+                        "instrument_id": candidate.instrument_id,
+                        "source_file_id": None,
+                        "source_record_id": payload["source_record_id"],
+                        "transaction_type": candidate.transaction_type,
+                        "occurred_at": candidate.occurred_at,
+                        "quantity": canonical_decimal_str(candidate.quantity)
+                        if candidate.quantity is not None
+                        else None,
+                        "unit_price": canonical_decimal_str(candidate.unit_price)
+                        if candidate.unit_price is not None
+                        else None,
+                        "cash_amount": canonical_decimal_str(candidate.cash_amount)
+                        if candidate.cash_amount is not None
+                        else None,
+                        "fee_amount": canonical_decimal_str(candidate.fee_amount),
+                        "currency_code": candidate.currency_code,
+                        "external_reference": None,
+                        "notes": None,
+                        "created_at": now,
+                    }
+                    conn.execute(portfolio_transaction.insert().values(**row_values))
+                    imported_rows.append(row_values)
 
         return {
             "imported_count": len(imported_rows),
