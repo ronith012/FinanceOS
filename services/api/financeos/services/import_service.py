@@ -7,6 +7,7 @@ before that point (02-architecture.md #4 step 2-4).
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -57,6 +58,10 @@ class ImportService:
         self.archive = archive
         self.settings = settings
         self._staged: dict[str, StagedImport] = {}
+        # Guards the whole commit() critical section below -- two concurrent
+        # commit calls on the same import_id must not both see it as "still
+        # staged" and both create a dataset from the same staged bytes.
+        self._commit_lock = threading.Lock()
 
     def _require_workspace(self, workspace_id: str) -> None:
         with self.engine.connect() as conn:
@@ -192,139 +197,150 @@ class ImportService:
                 "import has invalid rows; choose accept_mode='all_valid' or fix mappings",
                 {"invalid": staged.report.invalid_count},
             )
+        # Serializes the whole commit (archive write + DB transaction) so two
+        # concurrent attempts on the same import_id can't both pass the
+        # "still staged" check and both create a dataset. staged.import_id is
+        # only removed from self._staged once the write below has actually
+        # succeeded, so a commit that crashes mid-transaction (e.g. a dropped
+        # connection) leaves the staged import exactly as it was -- a retry
+        # is still possible, rather than the import being wedged in a
+        # "permanently committed, nothing persisted" state.
+        with self._commit_lock:
+            if import_id not in self._staged:
+                raise ConflictError("import has already been committed", {"import_id": import_id})
 
-        now = utc_now_iso()
-        sha256, archive_key = self.archive.write(staged.raw_bytes)
+            now = utc_now_iso()
+            sha256, archive_key = self.archive.write(staged.raw_bytes)
 
-        with self.engine.begin() as conn:
-            source_file_id = new_id()
-            conn.execute(
-                source_file.insert().values(
-                    id=source_file_id,
-                    workspace_id=staged.workspace_id,
-                    original_name=staged.original_name,
-                    media_type=f"text/{staged.file_format}",
-                    format=staged.file_format,
-                    byte_size=len(staged.raw_bytes),
-                    sha256=sha256,
-                    archive_key=archive_key,
-                    imported_at=now,
-                )
-            )
-
-            accepted_total = sum(1 for v in staged.report.record_valid.values() if v)
-            status = "ready" if staged.report.invalid_count == 0 else "partial"
-            dataset_id = new_id()
-            conn.execute(
-                dataset.insert().values(
-                    id=dataset_id,
-                    workspace_id=staged.workspace_id,
-                    source_file_id=source_file_id,
-                    name=staged.dataset_name,
-                    status=status,
-                    row_count=accepted_total,
-                    created_at=now,
-                    parser_version=PARSER_VERSION,
-                    import_options_json=json.dumps(staged.options),
-                )
-            )
-
-            field_id_by_display: dict[str, str] = {}
-            for ordinal, mapping in enumerate(staged.mappings, start=1):
-                field_id = new_id()
-                field_id_by_display[mapping.display_name] = field_id
+            with self.engine.begin() as conn:
+                source_file_id = new_id()
                 conn.execute(
-                    dataset_field.insert().values(
-                        id=field_id,
-                        dataset_id=dataset_id,
-                        ordinal=ordinal,
-                        source_name=mapping.source_name,
-                        display_name=mapping.display_name,
-                        semantic_type=mapping.semantic_type,
-                        unit_code=mapping.unit_code,
-                        currency_code=mapping.currency_code,
-                        scale_power10=mapping.scale_power10,
-                        required=1 if mapping.required else 0,
-                        nullable=1 if mapping.nullable else 0,
-                        date_format=mapping.date_format,
-                        normalization_version=NORMALIZATION_VERSION,
+                    source_file.insert().values(
+                        id=source_file_id,
+                        workspace_id=staged.workspace_id,
+                        original_name=staged.original_name,
+                        media_type=f"text/{staged.file_format}",
+                        format=staged.file_format,
+                        byte_size=len(staged.raw_bytes),
+                        sha256=sha256,
+                        archive_key=archive_key,
+                        imported_at=now,
                     )
                 )
 
-            for record in staged.records:
-                is_valid = staged.report.record_valid.get(record.source_record_number, False)
-                if accept_mode == "all_valid" and not is_valid:
-                    continue
-                record_id = new_id()
+                accepted_total = sum(1 for v in staged.report.record_valid.values() if v)
+                status = "ready" if staged.report.invalid_count == 0 else "partial"
+                dataset_id = new_id()
                 conn.execute(
-                    dataset_record.insert().values(
-                        id=record_id,
-                        dataset_id=dataset_id,
+                    dataset.insert().values(
+                        id=dataset_id,
+                        workspace_id=staged.workspace_id,
                         source_file_id=source_file_id,
-                        source_record_locator=record.source_record_locator,
-                        source_record_number=record.source_record_number,
-                        raw_record_json=json.dumps(record.raw_values),
-                        accepted=1 if is_valid else 0,
+                        name=staged.dataset_name,
+                        status=status,
+                        row_count=accepted_total,
+                        created_at=now,
+                        parser_version=PARSER_VERSION,
+                        import_options_json=json.dumps(staged.options),
                     )
                 )
-                normalized_fields = staged.report.normalized_by_record.get(record.source_record_number, {})
-                for mapping in staged.mappings:
-                    field_id = field_id_by_display[mapping.display_name]
-                    raw_text = record.raw_values.get(mapping.source_name, "")
+
+                field_id_by_display: dict[str, str] = {}
+                for ordinal, mapping in enumerate(staged.mappings, start=1):
+                    field_id = new_id()
+                    field_id_by_display[mapping.display_name] = field_id
                     conn.execute(
-                        raw_value.insert().values(
-                            id=new_id(),
-                            record_id=record_id,
-                            field_id=field_id,
-                            value_kind="string",
-                            raw_text=raw_text,
+                        dataset_field.insert().values(
+                            id=field_id,
+                            dataset_id=dataset_id,
+                            ordinal=ordinal,
+                            source_name=mapping.source_name,
+                            display_name=mapping.display_name,
+                            semantic_type=mapping.semantic_type,
+                            unit_code=mapping.unit_code,
+                            currency_code=mapping.currency_code,
+                            scale_power10=mapping.scale_power10,
+                            required=1 if mapping.required else 0,
+                            nullable=1 if mapping.nullable else 0,
+                            date_format=mapping.date_format,
+                            normalization_version=NORMALIZATION_VERSION,
                         )
                     )
-                    nf = normalized_fields.get(mapping.display_name)
-                    if nf is not None:
+
+                for record in staged.records:
+                    is_valid = staged.report.record_valid.get(record.source_record_number, False)
+                    if accept_mode == "all_valid" and not is_valid:
+                        continue
+                    record_id = new_id()
+                    conn.execute(
+                        dataset_record.insert().values(
+                            id=record_id,
+                            dataset_id=dataset_id,
+                            source_file_id=source_file_id,
+                            source_record_locator=record.source_record_locator,
+                            source_record_number=record.source_record_number,
+                            raw_record_json=json.dumps(record.raw_values),
+                            accepted=1 if is_valid else 0,
+                        )
+                    )
+                    normalized_fields = staged.report.normalized_by_record.get(record.source_record_number, {})
+                    for mapping in staged.mappings:
+                        field_id = field_id_by_display[mapping.display_name]
+                        raw_text = record.raw_values.get(mapping.source_name, "")
                         conn.execute(
-                            normalized_value.insert().values(
+                            raw_value.insert().values(
                                 id=new_id(),
                                 record_id=record_id,
                                 field_id=field_id,
-                                value_kind=nf.value_kind,
-                                value_text=nf.value_text,
-                                unit_code=nf.unit_code,
-                                currency_code=nf.currency_code,
-                                scale_power10=nf.scale_power10,
-                                normalization_version=NORMALIZATION_VERSION,
-                                status=nf.status,
+                                value_kind="string",
+                                raw_text=raw_text,
                             )
                         )
+                        nf = normalized_fields.get(mapping.display_name)
+                        if nf is not None:
+                            conn.execute(
+                                normalized_value.insert().values(
+                                    id=new_id(),
+                                    record_id=record_id,
+                                    field_id=field_id,
+                                    value_kind=nf.value_kind,
+                                    value_text=nf.value_text,
+                                    unit_code=nf.unit_code,
+                                    currency_code=nf.currency_code,
+                                    scale_power10=nf.scale_power10,
+                                    normalization_version=NORMALIZATION_VERSION,
+                                    status=nf.status,
+                                )
+                            )
 
-            for issue in staged.report.issues:
-                conn.execute(
-                    validation_issue.insert().values(
-                        id=new_id(),
-                        dataset_id=dataset_id,
-                        record_id=None,
-                        field_id=None,
-                        code=issue.code,
-                        severity=issue.severity,
-                        message=issue.message,
-                        details_json=json.dumps(
-                            {
-                                "source_record_number": issue.record_number,
-                                "field_name": issue.field_name,
-                                "raw_value": issue.raw_value,
-                            }
-                        ),
+                for issue in staged.report.issues:
+                    conn.execute(
+                        validation_issue.insert().values(
+                            id=new_id(),
+                            dataset_id=dataset_id,
+                            record_id=None,
+                            field_id=None,
+                            code=issue.code,
+                            severity=issue.severity,
+                            message=issue.message,
+                            details_json=json.dumps(
+                                {
+                                    "source_record_number": issue.record_number,
+                                    "field_name": issue.field_name,
+                                    "raw_value": issue.raw_value,
+                                }
+                            ),
+                        )
                     )
-                )
 
-        del self._staged[import_id]
-        return {
-            "dataset_id": dataset_id,
-            "name": staged.dataset_name,
-            "status": status,
-            "row_count": accepted_total,
-            "source_file_id": source_file_id,
-        }
+            del self._staged[import_id]
+            return {
+                "dataset_id": dataset_id,
+                "name": staged.dataset_name,
+                "status": status,
+                "row_count": accepted_total,
+                "source_file_id": source_file_id,
+            }
 
     def discard(self, import_id: str) -> None:
         self._staged.pop(import_id, None)

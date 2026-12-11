@@ -293,6 +293,30 @@ the file). This matches `02-architecture.md` §4's description of staging
 yet implement the orphan-temp-file cleanup and crash-recovery guarantees in
 `FOS-011`/`FOS-037` for the pre-commit window.
 
+## Chaos scenario "network faults between services" has no equivalent here
+
+A chaos-engineering test plan (Toxiproxy packet loss/latency between an
+order service and a payment service, plus Chaos Mesh/LitmusChaos/Pumba for
+broader fault injection) was adapted to this codebase and exercised via
+`tests/chaos/`. Five of its six scenarios mapped onto something real and
+testable here — concurrent writes to the same portfolio/import (FOS-042,
+FOS-017), a dropped connection mid-transaction (FOS-017), a load burst
+against the connection pool, in-memory staged-import loss on a simulated
+restart (same gap as "Staged imports are in-process memory" above), and
+lock release under combined load + failure.
+
+The "network faults between services" scenario does not map onto anything
+that exists: FinanceOS is one FastAPI process behind one Tauri sidecar
+handshake, with no second backend service to lose contact with. The only
+genuine network hop in this architecture — Tauri's Rust host talking to the
+Python sidecar over loopback HTTP (FOS-004) — isn't reachable from the
+Python test suite, and writing a Python-side test that merely re-injects a
+dropped connection would just duplicate the mid-transaction test already
+covering FOS-017 under a misleading label. This is recorded as a genuine
+gap rather than closed with a fabricated test: if FinanceOS ever grows a
+real second network-separated component (e.g. a remote sync service), this
+scenario should be revisited against it directly.
+
 ## No Alembic autogenerate diffing in CI yet
 
 `migrations/versions/0001_initial_schema.py` creates the schema by calling

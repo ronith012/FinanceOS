@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import uuid
 from pathlib import Path
 
 
@@ -26,7 +27,15 @@ class SourceArchive:
         path = self.root_dir / archive_key
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            tmp_path = path.with_suffix(".tmp")
+            # Concurrent writers of identical bytes race on the exists()
+            # check above; a tmp name shared by content hash alone (as a
+            # plain .with_suffix(".tmp") would be) lets two threads collide
+            # on the same temp file, so whichever calls os.replace() second
+            # finds it already consumed by the first. A per-call unique
+            # suffix avoids the collision; os.replace() onto the same final
+            # path is still safe for either writer since the bytes it's
+            # writing are identical (same content hash).
+            tmp_path = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
             tmp_path.write_bytes(raw_bytes)
             os.replace(tmp_path, path)
         return digest, archive_key
